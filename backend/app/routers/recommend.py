@@ -1,0 +1,27 @@
+"""推荐路由：POST /api/recommend。
+
+入参：{profile, opts}（菜从数据库读，不由前端传）
+返回：{dish, reason, source, strategy, debug?}，与 docs/01 §3.1 的 recommend() 一致
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter
+from pydantic import BaseModel, Field
+
+from .. import db, rules
+from ..repo import fetch_dishes
+
+router = APIRouter(prefix="/api/recommend", tags=["recommend"])
+
+
+class RecommendRequest(BaseModel):
+    profile: dict = Field(default_factory=dict)
+    opts: dict = Field(default_factory=dict)
+
+
+@router.post("", summary="根据画像推荐一道菜（规则引擎）")
+def recommend(req: RecommendRequest):
+    with db.cursor() as cur:
+        dishes = fetch_dishes(cur)
+    return rules.recommend(req.profile, dishes, req.opts)

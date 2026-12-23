@@ -6,7 +6,7 @@ V2-C：挂载 /api/dishes CRUD 路由 + CORS（放行前端本地静态服务 51
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import dishes
+from app.routers import dishes, profile, recommend
 
 app = FastAPI(title="今天吃什么 API", version="2.0")
 
@@ -19,6 +19,8 @@ app.add_middleware(
 )
 
 app.include_router(dishes.router)
+app.include_router(profile.router)
+app.include_router(recommend.router)
 
 
 @app.get("/")

@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException
 from pymysql.err import IntegrityError
 
 from .. import db
+from ..repo import fetch_dishes, placeholders
 from ..schemas import DishCreate, DishOut, DishUpdate, OptionIn
 
 router = APIRouter(prefix="/api/dishes", tags=["dishes"])
@@ -26,87 +27,9 @@ TAG_GROUPS: dict[str, tuple[str, ...]] = {
 }
 
 
-def _placeholders(items: list) -> str:
-    return ",".join(["%s"] * len(items))
-
-
-def _fetch_dishes(cur, dish_id: int | None = None) -> list[dict]:
-    """按 id 组装 DishOut 结构的字典（标签、可调项各一次查询后分组）。"""
-    sql = "SELECT id, name, price, calories, spicy, heaviness, serving FROM dishes"
-    params: tuple = ()
-    if dish_id is not None:
-        sql += " WHERE id = %s"
-        params = (dish_id,)
-    sql += " ORDER BY id"
-    cur.execute(sql, params)
-    rows = cur.fetchall()
-    if not rows:
-        return []
-
-    ids = [r["id"] for r in rows]
-    marks = _placeholders(ids)
-
-    cur.execute(
-        f"SELECT dt.dish_id, t.name, t.category FROM dish_tags dt "
-        f"JOIN tags t ON t.id = dt.tag_id WHERE dt.dish_id IN ({marks}) ORDER BY t.id",
-        ids,
-    )
-    tag_rows = cur.fetchall()
-
-    cur.execute(
-        f"SELECT id, dish_id, option_name, option_value, is_default, extra_price "
-        f"FROM dish_options WHERE dish_id IN ({marks}) ORDER BY dish_id, option_name, id",
-        ids,
-    )
-    opt_rows = cur.fetchall()
-
-    out: dict[int, dict] = {}
-    for r in rows:
-        out[r["id"]] = {
-            "id": r["id"],
-            "name": r["name"],
-            "price": float(r["price"]) if r["price"] is not None else None,
-            "calories": r["calories"],
-            "spicy": r["spicy"],
-            "heaviness": r["heaviness"],
-            "serving": r["serving"],
-            "cuisine": None,
-            "suitableMood": [],
-            "meal_tags": [],
-            "tags": [],
-            "options": [],
-        }
-
-    for tr in tag_rows:
-        d = out[tr["dish_id"]]
-        cat = tr["category"]
-        if cat == "cuisine":
-            if d["cuisine"] is None:
-                d["cuisine"] = tr["name"]
-        elif cat == "mood":
-            d["suitableMood"].append(tr["name"])
-        elif cat == "meal":
-            d["meal_tags"].append(tr["name"])
-        else:
-            d["tags"].append(tr["name"])
-
-    for o in opt_rows:
-        out[o["dish_id"]]["options"].append(
-            {
-                "id": o["id"],
-                "option_name": o["option_name"],
-                "option_value": o["option_value"],
-                "is_default": o["is_default"],
-                "extra_price": float(o["extra_price"]),
-            }
-        )
-
-    return list(out.values())
-
-
 def _resolve_tag(cur, name: str, categories: tuple[str, ...]) -> int:
     cur.execute(
-        f"SELECT id FROM tags WHERE name = %s AND category IN ({_placeholders(list(categories))})",
+        f"SELECT id FROM tags WHERE name = %s AND category IN ({placeholders(list(categories))})",
         (name, *categories),
     )
     row = cur.fetchone()
@@ -127,7 +50,7 @@ def _set_dish_tags(cur, dish_id: int, group: str, names: list[str]) -> None:
 
     cur.execute(
         f"DELETE dt FROM dish_tags dt JOIN tags t ON t.id = dt.tag_id "
-        f"WHERE dt.dish_id = %s AND t.category IN ({_placeholders(list(categories))})",
+        f"WHERE dt.dish_id = %s AND t.category IN ({placeholders(list(categories))})",
         (dish_id, *categories),
     )
     seen: set[int] = set()
@@ -160,13 +83,13 @@ def _set_options(cur, dish_id: int, options: list[OptionIn] | list[dict]) -> Non
 @router.get("", response_model=list[DishOut], summary="菜品列表（含标签与可调项）")
 def list_dishes():
     with db.cursor() as cur:
-        return _fetch_dishes(cur)
+        return fetch_dishes(cur)
 
 
 @router.get("/{dish_id}", response_model=DishOut, summary="单道菜")
 def get_dish(dish_id: int):
     with db.cursor() as cur:
-        items = _fetch_dishes(cur, dish_id)
+        items = fetch_dishes(cur, dish_id)
     if not items:
         raise HTTPException(status_code=404, detail=f"菜品 {dish_id} 不存在")
     return items[0]
@@ -201,7 +124,7 @@ def create_dish(payload: DishCreate):
         _set_dish_tags(cur, dish_id, "meal", payload.meal_tags)
         _set_dish_tags(cur, dish_id, "tags", payload.tags)
         _set_options(cur, dish_id, payload.options)
-        return _fetch_dishes(cur, dish_id)[0]
+        return fetch_dishes(cur, dish_id)[0]
 
 
 @router.put("/{dish_id}", response_model=DishOut, summary="更新菜品（局部）")
@@ -241,7 +164,7 @@ def update_dish(dish_id: int, payload: DishUpdate):
             _set_dish_tags(cur, dish_id, "tags", data["tags"] or [])
         if "options" in data:
             _set_options(cur, dish_id, data["options"] or [])
-        return _fetch_dishes(cur, dish_id)[0]
+        return fetch_dishes(cur, dish_id)[0]
 
 
 @router.delete("/{dish_id}", summary="删除菜品")

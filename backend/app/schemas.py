@@ -80,3 +80,39 @@ class DishOut(BaseModel):
     meal_tags: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
     options: list[OptionOut] = Field(default_factory=list)
+
+
+class CompanionIn(BaseModel):
+    name: str = Field(min_length=1, max_length=30)
+    avoid: list[str] = Field(default_factory=list)
+
+
+class ProfilePatch(BaseModel):
+    """PUT /api/profile 用：只更新请求里出现的字段（exclude_unset）。
+
+    注意：meal_period 用下划线命名（与数据库列、决策 7 文档一致），
+    其余字段沿用 V1 前端 profile 的 camelCase。
+    """
+
+    hometown: Optional[str] = Field(default=None, max_length=20)
+    currentCity: Optional[str] = Field(default=None, max_length=20)
+    cuisine: Optional[str] = Field(default=None, max_length=20)
+    taste: Optional[list[str]] = None
+    goals: Optional[list[str]] = None
+    avoidHard: Optional[list[str]] = None
+    avoidSoft: Optional[list[str]] = None
+    budget: Optional[float] = Field(default=None, ge=0)
+    mood: Optional[str] = Field(default=None, max_length=20)
+    headcount: Optional[int] = Field(default=None, ge=0, le=127)
+    diningCompanions: Optional[list[CompanionIn]] = None
+    portionSize: Optional[str] = Field(default=None, max_length=5)
+    age: Optional[str] = Field(default=None, max_length=10)
+    gender: Optional[str] = Field(default=None, max_length=10)
+    meal_period: Optional[str] = Field(default=None, max_length=10)
+
+
+class HistoryIn(BaseModel):
+    name: str = Field(min_length=1, max_length=50)
+    source: str = Field(default="rule", pattern=r"^(llm|rule|random)$")
+    strategy: str = Field(default="exploit", pattern=r"^(exploit|explore|fallback)$")
+    reason: Optional[str] = None

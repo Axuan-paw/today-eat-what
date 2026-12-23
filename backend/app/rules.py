@@ -1,0 +1,177 @@
+"""规则引擎：从 frontend/index.html 的 mergeAvoid / scoreDish / filterDishes / recommend 迁到 Python。
+
+迁移口径：以 V1 前端代码现状为准（8 条规则与权重保持一致）。
+新增（docs/01 §7.1 决策 7）：profile.meal_period ∈ dish.meal_tags → +15（MEAL_PERIOD_BONUS）。
+
+约定：
+- 全程纯函数，不依赖数据库 / FastAPI（输入是 dict，输出是 dict）——方便写对照脚本
+- dish 的字段口径与 /api/dishes 返回一致：
+  name / price / calories / spicy / heaviness / serving / cuisine / suitableMood / meal_tags / tags
+- profile 的字段口径与 V1 一致（camelCase），外加 meal_period
+"""
+
+from __future__ import annotations
+
+import random
+
+EXPLORE_RATE_DEFAULT = 0.15
+MEAL_PERIOD_BONUS = 15
+
+
+def merge_avoid(profile: dict) -> dict[str, list[str]]:
+    """把本人硬忌口 + 所有搭子的忌口合并成一份（搭子一律按硬约束处理）。"""
+    hard: list[str] = list(profile.get("avoidHard") or [])
+    for companion in profile.get("diningCompanions") or []:
+        hard.extend(companion.get("avoid") or [])
+    soft: list[str] = list(profile.get("avoidSoft") or [])
+    return {"hard": hard, "soft": soft}
+
+
+def score_dish(dish: dict, profile: dict, avoid: dict) -> dict:
+    """给一道菜打分。返回 {score, hits, rejected}；硬忌口命中时 rejected=True、score=-inf。"""
+    score = 0
+    hits: list[str] = []
+
+    hay = (dish.get("name") or "") + " " + " ".join(dish.get("tags") or [])
+    if any(w in hay for w in avoid["hard"]):
+        return {"score": float("-inf"), "hits": [], "rejected": True}
+
+    cuisine = profile.get("cuisine")
+    if cuisine and cuisine != "不限" and dish.get("cuisine") == cuisine:
+        score += 20
+        hits.append("符合你偏好的" + cuisine + "口味")
+
+    goals = profile.get("goals") or []
+    calories = dish.get("calories")
+
+    if "减脂" in goals and calories is not None and calories <= 400:
+        score += 25
+        hits.append("热量较低，适合减脂")
+
+    mood = profile.get("mood")
+    if mood and dish.get("suitableMood") and mood in dish["suitableMood"]:
+        score += 15
+        hits.append("适合你现在" + mood + "的状态")
+
+    taste = profile.get("taste") or []
+    if taste:
+        spicy = dish.get("spicy")
+        if "辣" in taste and spicy is not None and spicy >= 3:
+            score += 15
+            hits.append("辣度符合你的口味")
+        elif "清淡" in taste and spicy is not None and spicy <= 1:
+            score += 15
+            hits.append("清淡口味，符合你的偏好")
+        if "重口" in taste and dish.get("heaviness") == "heavy":
+            score += 15
+            hits.append("重口菜肴，正合你意")
+
+    if "增肌" in goals and calories is not None and calories >= 600:
+        score += 20
+        hits.append("热量充足，适合增肌")
+
+    if "控糖" in goals and dish.get("heaviness") == "light":
+        score += 15
+        hits.append("清淡少油，适合控糖")
+
+    budget = profile.get("budget")
+    price = dish.get("price")
+    if budget is not None and price is not None and price <= budget * 0.8:
+        score += 15
+        hits.append("价格实惠")
+
+    # 【决策 7】用餐时段匹配
+    meal_period = profile.get("meal_period")
+    if meal_period and meal_period in (dish.get("meal_tags") or []):
+        score += MEAL_PERIOD_BONUS
+        hits.append("这个时段吃正合适")
+
+    soft_hit = next((w for w in avoid["soft"] if w in hay), None)
+    if soft_hit:
+        hits.append("温馨提示：菜品含" + soft_hit + "，点单时可备注去掉")
+
+    return {"score": score, "hits": hits, "rejected": False}
+
+
+def build_reason(hits: list[str], strategy: str) -> str:
+    if strategy == "explore":
+        return "换换口味：你有段时间没吃这个了"
+    if not hits:
+        return "随机为你挑选，试试新口味"
+    return "；".join(hits[:3])
+
+
+def filter_dishes(dishes: list[dict], profile: dict) -> list[dict]:
+    """统一过滤：硬忌口 / 菜系（非"不限"时）/ 预算。"""
+    hard = merge_avoid(profile)["hard"]
+    cuisine = profile.get("cuisine")
+    budget = profile.get("budget")
+    out: list[dict] = []
+    for d in dishes:
+        hay = (d.get("name") or "") + " " + " ".join(d.get("tags") or [])
+        if any(w in hay for w in hard):
+            continue
+        if cuisine and cuisine != "不限" and d.get("cuisine") != cuisine:
+            continue
+        price = d.get("price")
+        if budget is not None and price is not None and price > budget:
+            continue
+        out.append(d)
+    return out
+
+
+def recommend(profile: dict, dishes: list[dict], opts: dict | None = None) -> dict:
+    """推荐主流程，返回结构与 §3.1 一致：{dish, reason, source, strategy, debug?}。"""
+    opts = opts or {}
+    avoid = merge_avoid(profile)
+    history = opts.get("history") or []
+    explore_rate = opts.get("exploreRate")
+    if explore_rate is None:
+        explore_rate = EXPLORE_RATE_DEFAULT
+
+    # 1. 过滤（带预算放宽机制）
+    pool = filter_dishes(dishes, profile)
+    if not pool:
+        relaxed = dict(profile)
+        relaxed["budget"] = None
+        pool = filter_dishes(dishes, relaxed)
+    if not pool:
+        return {
+            "dish": None,
+            "reason": "菜单是空的，先添加几道菜",
+            "source": "none",
+            "strategy": "fallback",
+        }
+
+    # 2. 打分
+    scored = [{"dish": d, **score_dish(d, profile, avoid)} for d in pool]
+
+    # 3. 探索分支（掷骰子）
+    is_explore = random.random() < explore_rate
+    strategy = "exploit"
+    chosen: dict | None = None
+
+    if is_explore:
+        fresh = [d for d in pool if d.get("name") not in history]
+        if fresh:
+            fresh_names = {f.get("name") for f in fresh}
+            fresh_scored = [s for s in scored if s["dish"].get("name") in fresh_names]
+            fresh_best = max(s["score"] for s in fresh_scored)
+            fresh_top = [s for s in fresh_scored if s["score"] == fresh_best]
+            chosen = random.choice(fresh_top)
+            strategy = "explore"
+
+    # 4. 没探索或探索失败（都吃过了）→ 利用分支
+    if chosen is None:
+        best = max(s["score"] for s in scored)
+        top = [s for s in scored if s["score"] == best]
+        chosen = random.choice(top)
+
+    # 5. 返回
+    return {
+        "dish": chosen["dish"],
+        "reason": build_reason(chosen["hits"], strategy),
+        "source": "rule",
+        "strategy": strategy,
+        "debug": {"score": chosen["score"], "hits": chosen["hits"]},
+    }
