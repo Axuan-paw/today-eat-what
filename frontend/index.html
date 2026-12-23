@@ -207,7 +207,7 @@
     <div class="hist" id="hist"></div>
   </div>
 
-  <div class="foot">数据存在浏览器本地（localStorage），换个浏览器就各存各的。</div>
+  <div class="foot" id="foot">正在连接后端…</div>
 </div>
 
 <script>
@@ -244,11 +244,13 @@ const DEFAULT_PROFILE = {
   diningCompanions: [],  // 饭搭子忌口：空数组（预留）
   portionSize: "medium", // 饭量：默认中（预留）
   age: null,             // 年龄：未设置（预留）
-  gender: null           // 性别：未设置（预留）
+  gender: null,          // 性别：未设置（预留）
+  meal_period: null      // 用餐时段：未设置（本次可改的上下文）
 };
 
 let state = load();
 let rolling = false;
+let apiOnline = false;   // 最近一次与后端的交互是否成功
 
 function upgradeDish(oldDish){
   return {
@@ -338,6 +340,238 @@ function defaultState() {
 }
 function save() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+}
+
+// ============================================================
+// 存储层（V2-E）：LocalStore（浏览器本地）/ ApiStore（FastAPI 后端）
+// 接口签名同 docs/01 §3.2：load / save / addDish / removeDish / updateProfile / pushHistory
+// 外层 store 负责降级：网络失败/超时 → LocalStore；业务错误(4xx) 原样抛给界面
+// ============================================================
+const API_BASE = (typeof window !== "undefined" && window.API_BASE) || "http://127.0.0.1:8000";
+const API_TIMEOUT_MS = 3000;
+
+function apiDishToFrontend(d) {
+  return {
+    id: d.id,
+    name: d.name,
+    tags: d.tags || [],
+    price: d.price,
+    cuisine: d.cuisine,
+    calories: d.calories,
+    spicy: d.spicy,
+    heaviness: d.heaviness,
+    suitableMood: d.suitableMood || [],
+    serving: d.serving,
+    meal_tags: d.meal_tags || [],
+    options: d.options || []
+  };
+}
+
+function normalizeProfile(p) {
+  return { ...structuredClone(DEFAULT_PROFILE), ...(p || {}) };
+}
+
+function isTransportError(e) {
+  // 网络失败 / 超时（AbortError）没有 status；后端的 4xx/5xx 会带 status
+  return !e || e.status == null;
+}
+
+const LocalStore = {
+  async load() { return load(); },
+  async save(st) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(st)); } catch (e) {} },
+  async addDish(dish) {
+    const st = load();
+    st.dishes.push(upgradeDish(dish));
+    await this.save(st);
+    return st;
+  },
+  async removeDish(id) {
+    const st = load();
+    const match = function (d) { return (d.id != null && String(d.id) === String(id)) || d.name === id; };
+    st.dishes = st.dishes.filter(function (d) { return !match(d); });
+    if (st.current && match(st.current)) st.current = null;
+    await this.save(st);
+    return st;
+  },
+  async updateProfile(patch) {
+    const st = load();
+    st.profile = { ...st.profile, ...patch };
+    await this.save(st);
+    return st;
+  },
+  async pushHistory(name) {
+    const st = load();
+    st.history.unshift(name);
+    st.history = st.history.slice(0, 8);
+    await this.save(st);
+    return st;
+  }
+};
+
+const ApiStore = {
+  async _request(path, options = {}) {
+    if (typeof fetch !== "function" || typeof AbortController !== "function") {
+      throw new Error("当前环境没有 fetch / AbortController");
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(function () { controller.abort(); }, API_TIMEOUT_MS);
+    try {
+      const res = await fetch(API_BASE + path, {
+        ...options,
+        headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+        signal: controller.signal
+      });
+      const text = await res.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+      if (!res.ok) {
+        let msg = "HTTP " + res.status;
+        if (data && data.detail) {
+          msg = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+        }
+        const err = new Error(msg);
+        err.status = res.status;
+        throw err;
+      }
+      return data;
+    } finally {
+      clearTimeout(timer);
+    }
+  },
+  async load() {
+    const results = await Promise.all([
+      this._request("/api/dishes"),
+      this._request("/api/profile"),
+      this._request("/api/history")
+    ]);
+    return {
+      version: 2,
+      dishes: (results[0] || []).map(apiDishToFrontend),
+      history: (results[2] && results[2].history) || [],
+      current: null,
+      profile: normalizeProfile(results[1])
+    };
+  },
+  async save(st) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(st)); } catch (e) {} },
+  async addDish(dish) {
+    await this._request("/api/dishes", { method: "POST", body: JSON.stringify(dish) });
+    return this.load();
+  },
+  async removeDish(id) {
+    await this._request("/api/dishes/" + encodeURIComponent(id), { method: "DELETE" });
+    return this.load();
+  },
+  async updateProfile(patch) {
+    await this._request("/api/profile", { method: "PUT", body: JSON.stringify(patch) });
+    return this.load();
+  },
+  async pushHistory(name) {
+    await this._request("/api/history", { method: "POST", body: JSON.stringify({ name }) });
+    return this.load();
+  }
+};
+
+const store = {
+  async load() {
+    try {
+      const st = await ApiStore.load();
+      apiOnline = true;
+      await LocalStore.save(st);   // 缓存一份：后端不可用时本地仍能读到同一批菜
+      return st;
+    } catch (e) {
+      apiOnline = false;
+      console.warn("后端不可用，降级为本地数据：", e && e.message);
+      return LocalStore.load();
+    }
+  },
+  async save(st) { return LocalStore.save(st); },
+  async addDish(dish) {
+    try {
+      const st = await ApiStore.addDish(dish);
+      apiOnline = true;
+      await LocalStore.save(st);
+      return st;
+    } catch (e) {
+      if (!isTransportError(e)) throw e;
+      apiOnline = false;
+      const st = await LocalStore.addDish(dish);
+      await LocalStore.save(st);
+      return st;
+    }
+  },
+  async removeDish(id) {
+    try {
+      const st = await ApiStore.removeDish(id);
+      apiOnline = true;
+      await LocalStore.save(st);
+      return st;
+    } catch (e) {
+      if (!isTransportError(e)) throw e;
+      apiOnline = false;
+      const st = await LocalStore.removeDish(id);
+      await LocalStore.save(st);
+      return st;
+    }
+  },
+  async updateProfile(patch) {
+    try {
+      const st = await ApiStore.updateProfile(patch);
+      apiOnline = true;
+      await LocalStore.save(st);
+      return st;
+    } catch (e) {
+      if (!isTransportError(e)) throw e;
+      apiOnline = false;
+      const st = await LocalStore.updateProfile(patch);
+      await LocalStore.save(st);
+      return st;
+    }
+  },
+  async pushHistory(name) {
+    try {
+      const st = await ApiStore.pushHistory(name);
+      apiOnline = true;
+      await LocalStore.save(st);
+      return st;
+    } catch (e) {
+      if (!isTransportError(e)) throw e;
+      apiOnline = false;
+      const st = await LocalStore.pushHistory(name);
+      await LocalStore.save(st);
+      return st;
+    }
+  }
+};
+
+// 推荐：先走后端 /api/recommend，失败/超时/结构不对 → 回退本地规则引擎 recommend()
+async function recommendSmart(profile, dishes, opts = {}) {
+  try {
+    const res = await ApiStore._request("/api/recommend", {
+      method: "POST",
+      body: JSON.stringify({ profile, opts })
+    });
+    if (!res || typeof res !== "object" || !("dish" in res) || !("strategy" in res)) {
+      throw new Error("后端返回结构不符合契约");
+    }
+    apiOnline = true;
+    return res;
+  } catch (e) {
+    if (isTransportError(e)) apiOnline = false;
+    console.warn("后端推荐不可用，回退本地规则引擎：", e && e.message);
+    return recommend(profile, dishes, opts);
+  }
+}
+
+// 把 store 返回的 State 合并进全局 state（保留 current；current 已被删则置空）
+function applyState(next) {
+  state.version = 2;
+  state.dishes = next.dishes;
+  state.history = next.history;
+  state.profile = normalizeProfile(next.profile);
+  if (state.current && !state.dishes.some(function (d) { return d.name === state.current.name; })) {
+    state.current = null;
+  }
+  save();
 }
 
 function esc(s) {
@@ -552,15 +786,21 @@ function pick() {
   // 调用抽出来的动画函数
   playRollAnimation(source, chosen, function () {
     state.current = chosen;
-    state.history.unshift(chosen.name);
-    state.history = state.history.slice(0, 8);
-    save();
     rolling = false;
     renderAll();
+    // 历史走 store：在线写 pick_history，离线写本地
+    store.pushHistory(chosen.name)
+      .then(function (st) { applyState(st); renderAll(); })
+      .catch(function () {
+        state.history.unshift(chosen.name);
+        state.history = state.history.slice(0, 8);
+        save();
+        renderAll();
+      });
   });
 }
 
-function addDish() {
+async function addDish() {
   const nameEl = document.getElementById("newName");
   const tagsEl = document.getElementById("newTags");
   const priceEl = document.getElementById("newPrice");
@@ -572,22 +812,37 @@ function addDish() {
   }
   const tags = tagsEl.value.split(/[,，\s]+/).filter(Boolean);
   const price = Number(priceEl.value);
-  state.dishes.push(upgradeDish({ name: name, tags: tags, price: isFinite(price) && price > 0 ? price : null }));
-  nameEl.value = ""; tagsEl.value = ""; priceEl.value = "";
-  save();
-  renderAll();
-  nameEl.focus();
+  const dish = upgradeDish({ name: name, tags: tags, price: isFinite(price) && price > 0 ? price : null });
+  try {
+    const st = await store.addDish(dish);
+    applyState(st);
+    nameEl.value = ""; tagsEl.value = ""; priceEl.value = "";
+    renderAll();
+    nameEl.focus();
+  } catch (e) {
+    // 业务错误（重名 409 / 未知标签 422 等）原样提示给用户
+    alert("添加失败：" + (e && e.message ? e.message : e));
+  }
 }
 
-function removeDish(name) {
-  state.dishes = state.dishes.filter(function (d) { return d.name !== name; });
-  if (state.current && state.current.name === name) state.current = null;
-  save();
-  renderAll();
+async function removeDish(id) {
+  try {
+    const st = await store.removeDish(id);
+    applyState(st);
+    renderAll();
+  } catch (e) {
+    alert("删除失败：" + (e && e.message ? e.message : e));
+  }
 }
 
 
 function renderAll() {
+  const footEl = document.getElementById("foot");
+  if (footEl) {
+    footEl.textContent = apiOnline
+      ? "数据来自 MySQL（后端 " + API_BASE + "）；后端不可用时自动降级为浏览器本地"
+      : "后端不可用 · 已降级为浏览器本地（localStorage）";
+  }
   const dishEl = document.getElementById("dish");
   dishEl.textContent = state.current ? state.current.name : "点一下开始";
 
@@ -619,10 +874,11 @@ function renderList() {
   list.innerHTML = items.map(function (d) {
     const price = d.price ? '<span class="price">￥' + d.price + "</span>" : "";
     const tag = (d.tags && d.tags.length) ? '<span class="price">' + esc(d.tags.join(" · ")) + "</span>" : "";
+    const delId = d.id != null ? d.id : d.name;
     return '<div class="row">'
       + '<span class="name">' + esc(d.name) + "</span>"
       + tag + price
-      + '<button class="del" data-name="' + esc(d.name) + '" title="删除">×</button>'
+      + '<button class="del" data-id="' + esc(delId) + '" title="删除">×</button>'
       + "</div>";
   }).join("");
 }
@@ -647,24 +903,34 @@ document.getElementById("newPrice").addEventListener("keydown", function (e) {
 });
 document.getElementById("list").addEventListener("click", function (e) {
   const btn = e.target.closest(".del");
-  if (btn) removeDish(btn.getAttribute("data-name"));
+  if (btn) removeDish(btn.getAttribute("data-id"));
 });
 
-// 1. 写入：用户选择后，立刻存进 state.profile 并保存
+// 1. 写入：用户改了偏好 → 本地立即生效 + 异步同步后端（失败自动降级本地）
+function patchProfile(patch) {
+  state.profile = { ...state.profile, ...patch };
+  save();
+  store.updateProfile(patch).then(function (st) {
+    applyState(st);   // 只同步状态，不回填 UI，避免打断输入
+  }).catch(function (e) {
+    console.warn("画像同步失败（已保存在本地）：", e && e.message);
+  });
+}
+
 function bindProfileSelect(id, key, transform) {
   const el = document.getElementById(id);
   el.addEventListener("change", function () {
     const v = el.value;
-    state.profile[key] = transform ? transform(v) : v;
-    save();
+    const patch = {};
+    patch[key] = transform ? transform(v) : v;
+    patchProfile(patch);
   });
 }
 
 // 口味多选：把所有勾选的 checkbox 值收集成数组
 document.querySelectorAll(".tasteBox").forEach(function (box) {
   box.addEventListener("change", function () {
-    state.profile.taste = [...document.querySelectorAll(".tasteBox:checked")].map(b => b.value);
-    save();
+    patchProfile({ taste: [...document.querySelectorAll(".tasteBox:checked")].map(b => b.value) });
   });
 });
 
@@ -676,15 +942,13 @@ bindProfileSelect("profileMood", "mood");
 
 // 绑定忌口输入框（逗号分隔转数组）
 document.getElementById("profileAvoid").addEventListener("input", function (e) {
-  state.profile.avoidHard = e.target.value.split(/[,，\s]+/).filter(Boolean);
-  save();
+  patchProfile({ avoidHard: e.target.value.split(/[,，\s]+/).filter(Boolean) });
 });
 
 // 绑定预算输入框（数字转 number 或 null）
 document.getElementById("profileBudget").addEventListener("input", function (e) {
   const n = Number(e.target.value);
-  state.profile.budget = isFinite(n) && n > 0 ? n : null;
-  save();
+  patchProfile({ budget: isFinite(n) && n > 0 ? n : null });
 });
 
 // 2. 回填：加载页面时，把 state.profile 的值填回下拉框
@@ -709,8 +973,16 @@ async function onRecommend() {
   recBtn.disabled = true;
   reasonEl.textContent = "正在为你挑选...";
 
-  // 调用 T4 的推荐引擎（注意这里调用的是 recommend，不带 on）
-  const r = await recommend(state.profile, state.dishes, { history: state.history });
+  // 先走后端推荐（失败/超时自动回退本地规则引擎）
+  let r;
+  try {
+    r = await recommendSmart(state.profile, state.dishes, { history: state.history });
+  } catch (e) {
+    // 理论上 recommendSmart 已兜底；这里再兜一层：退回纯随机 pick()
+    console.warn("推荐失败，改用随机抽取：", e && e.message);
+    recBtn.disabled = false;
+    return pick();
+  }
 
   if (!r.dish) {
     reasonEl.textContent = r.reason || "菜单是空的，先添加几道菜";
@@ -721,20 +993,44 @@ async function onRecommend() {
   const animPool = filterDishes(state.dishes, state.profile);
   playRollAnimation(animPool.length ? animPool : state.dishes, r.dish, function () {
     state.current = r.dish;
-    state.history.unshift(r.dish.name);
-    state.history = state.history.slice(0, 8);
-    save();
     renderAll();
 
-    const strategyText = (r.strategy === "explore") ? "【惊喜推荐】" : "【本地推荐】";
-    reasonEl.textContent = strategyText + " " + r.reason;
+    const showReason = function () {
+      const strategyText = (r.strategy === "explore") ? "【惊喜推荐】" : (apiOnline ? "【后端推荐】" : "【本地推荐】");
+      reasonEl.textContent = strategyText + " " + r.reason;
+    };
+
+    store.pushHistory(r.dish.name)
+      .then(function (st) {
+        applyState(st);
+        state.current = r.dish;
+        renderAll();
+        showReason();
+      })
+      .catch(function () {
+        state.history.unshift(r.dish.name);
+        state.history = state.history.slice(0, 8);
+        save();
+        renderAll();
+        showReason();
+      });
   });
 }
 
 // 把按钮和函数绑起来
 document.getElementById("recommendBtn").addEventListener("click", onRecommend);
 
-renderAll();
+// 初始化：初始 state 已同步从本地 load()（与 V1 一致）；
+// 后端加载成功才用后端数据替换，失败则继续用本地数据（不白屏）
+(async function init() {
+  try {
+    const st = await store.load();
+    if (apiOnline) applyState(st);
+  } catch (e) {
+    console.warn("初始化失败，使用本地数据：", e && e.message);
+  }
+  renderAll();
+})();
 </script>
 </body>
 </html>
