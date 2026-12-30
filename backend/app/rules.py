@@ -160,6 +160,26 @@ def recommend(profile: dict, dishes: list[dict], opts: dict | None = None) -> di
     # 2. 打分
     scored = [{"dish": d, **score_dish(d, profile, avoid)} for d in pool]
 
+    # 2.1 【3+1 推荐 · 2026-12-30】按分降序（同分随机打散），取前 3 名 + 1 道惊喜
+    #     惊喜 = 没吃过（不在 history 里）、且不在前三名里的最高分菜
+    ranked = sorted(scored, key=lambda s: (s["score"], random.random()), reverse=True)
+
+    def _entry(s: dict, strategy_flag: str) -> dict:
+        return {
+            "dish": s["dish"],
+            "reason": build_reason(s["hits"], strategy_flag),
+            "score": s["score"],
+            "hits": s["hits"],
+        }
+
+    top3 = [_entry(s, "exploit") for s in ranked[:3]]
+    top_names = {e["dish"].get("name") for e in top3}
+    fresh_3plus1 = [
+        s for s in ranked
+        if s["dish"].get("name") not in history and s["dish"].get("name") not in top_names
+    ]
+    explore_entry = _entry(fresh_3plus1[0], "explore") if fresh_3plus1 else None
+
     # 3. 探索分支（掷骰子）
     is_explore = random.random() < explore_rate
     strategy = "exploit"
@@ -181,11 +201,13 @@ def recommend(profile: dict, dishes: list[dict], opts: dict | None = None) -> di
         top = [s for s in scored if s["score"] == best]
         chosen = random.choice(top)
 
-    # 5. 返回
+    # 5. 返回（dish/strategy 保留旧契约；top/explore 是 3+1 的增量字段）
     return {
         "dish": chosen["dish"],
         "reason": build_reason(chosen["hits"], strategy),
         "source": "rule",
         "strategy": strategy,
         "debug": {"score": chosen["score"], "hits": chosen["hits"]},
+        "top": top3,
+        "explore": explore_entry,
     }

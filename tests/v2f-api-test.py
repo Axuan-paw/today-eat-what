@@ -186,7 +186,8 @@ def main() -> int:
             "diningCompanions": [], "portionSize": "medium", "age": None, "gender": None,
         }
         st, r, _ = call("POST", "/api/recommend", {"profile": base_profile, "opts": {"exploreRate": 0}})
-        check("POST /api/recommend -> 200 且键为 dish/reason/source/strategy/debug", st == 200 and set(r) == {"dish", "reason", "source", "strategy", "debug"}, f"status={st} keys={sorted(r) if isinstance(r, dict) else r}")
+        check("POST /api/recommend -> 200 且键为 dish/reason/source/strategy/debug/top/explore", st == 200 and set(r) == {"dish", "reason", "source", "strategy", "debug", "top", "explore"}, f"status={st} keys={sorted(r) if isinstance(r, dict) else r}")
+        check("3+1：top 1~3 项且 explore 有 dish/为空", st == 200 and isinstance(r.get("top"), list) and 0 < len(r["top"]) <= 3 and all("dish" in e for e in r["top"]) and (r.get("explore") is None or "dish" in r["explore"]), f"top={len(r.get('top') or [])} explore={(r.get('explore') or {}).get('dish', {}).get('name') if r.get('explore') else None}")
         check("exploreRate=0 -> exploit / rule", r.get("strategy") == "exploit" and r.get("source") == "rule")
         check("返回的 dish 带 options 与 tags", bool(r["dish"] and "options" in r["dish"] and "tags" in r["dish"] and "meal_tags" in r["dish"]))
 

@@ -129,9 +129,13 @@ def main() -> int:
 
     # ---------- 3. recommend 结构与策略分支 ----------
     r_exploit = rules.recommend(dict(BASE_PROFILE), DISHES, {"exploreRate": 0})
-    keys = {"dish", "reason", "source", "strategy", "debug"}
+    keys = {"dish", "reason", "source", "strategy", "debug", "top", "explore"}
     if set(r_exploit) != keys:
         failures.append(f"[recommend] 返回字段不对：{sorted(r_exploit)}")
+    if not (isinstance(r_exploit.get("top"), list) and 0 < len(r_exploit["top"]) <= 3):
+        failures.append(f"[recommend] top 应为 1~3 项：{r_exploit.get('top')}")
+    if r_exploit.get("explore") is not None and "dish" not in r_exploit["explore"]:
+        failures.append("[recommend] explore 条目缺 dish")
     if r_exploit["strategy"] != "exploit" or r_exploit["source"] != "rule":
         failures.append(f"[recommend] exploreRate=0 应为 exploit/rule：{r_exploit['strategy']}/{r_exploit['source']}")
     if not r_exploit["dish"] or not isinstance(r_exploit["reason"], str):
