@@ -120,6 +120,9 @@ def _mock_json(meta: dict[str, Any] | None, mode: str) -> dict:
         raise LLMError("模型返回的不是合法 JSON（mock: bad_json）")
     if mode == "timeout":
         raise LLMError("模型请求超时（mock: timeout）")
+    if mode == "bad_ids":
+        # 模拟模型编造了候选外的 dish_id（用于验证上层校验 → 回退规则）
+        return {"top": [{"dish_id": 999999, "reason": "候选外的菜"}], "explore": None, "reply": "bad ids"}
     m = meta or {}
     if "candidates" in m:
         cands = m.get("candidates") or []

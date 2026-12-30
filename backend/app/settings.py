@@ -166,11 +166,18 @@ def get_llm_runtime() -> dict:
 
     provider = pick("LLM_PROVIDER", "deepseek").lower()
     preset = PRESETS.get(provider, {})
+    if provider == "mock":
+        # mock 不是真实 provider：base/model 沿用 .env 里保存的（默认 deepseek 预设），仅用于展示 model 名
+        default_base = _clean(f.get("LLM_BASE_URL")) or PRESETS["deepseek"]["base_url"]
+        default_model = _clean(f.get("LLM_MODEL")) or PRESETS["deepseek"]["model"]
+    else:
+        default_base = preset.get("base_url", "")
+        default_model = preset.get("model", "")
     return {
         "provider": provider,
-        "base_url": pick("LLM_BASE_URL", preset.get("base_url", "")),
+        "base_url": pick("LLM_BASE_URL", default_base),
         "api_key": pick("LLM_API_KEY", ""),
-        "model": pick("LLM_MODEL", preset.get("model", "")),
+        "model": pick("LLM_MODEL", default_model),
         "mock_mode": pick("LLM_MOCK_MODE", "ok").lower(),
         "vision_model": pick("VISION_MODEL", ""),
         "vision_base_url": pick("VISION_BASE_URL", ""),
