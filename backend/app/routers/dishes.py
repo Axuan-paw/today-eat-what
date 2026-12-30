@@ -23,7 +23,9 @@ TAG_GROUPS: dict[str, tuple[str, ...]] = {
     "cuisine": ("cuisine",),
     "mood": ("mood",),
     "meal": ("meal",),
-    "tags": ("taste", "type", "ingredient"),
+    # health 也归到 tags 组：菜品属性（高蛋白/油炸/低脂/蔬菜）走 set_dish_tags 落库，
+    # 不放进来的话新增/更新菜品带 health 标签会被判「未知标签 422」
+    "tags": ("taste", "type", "ingredient", "health"),
 }
 
 

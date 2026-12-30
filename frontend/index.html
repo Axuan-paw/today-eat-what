@@ -161,6 +161,18 @@
     </select>
   </div>
 
+  <!-- 第二点五行：本餐时段（决策 7：profile.meal_period 命中菜的 meal 标签 → +15） -->
+  <div class="add-row" style="margin-bottom: 8px;">
+    <select id="profileMealPeriod" style="flex:1; background:#0f172a; color:#e2e8f0; border:1px solid #334155; border-radius:10px; padding:10px;">
+      <option value="">-- 本餐时段（可不选）--</option>
+      <option value="早餐">早餐</option>
+      <option value="午餐">午餐</option>
+      <option value="晚餐">晚餐</option>
+      <option value="下午茶">下午茶</option>
+      <option value="夜宵">夜宵</option>
+    </select>
+  </div>
+
   <!--第三行： 口味多选 -->
 <div class="add-row" style="margin-bottom: 8px; align-items: center;">
   <span style="color:#94a3b8; font-size:13px; margin-right:4px;">口味：</span>
@@ -192,11 +204,26 @@
 
   <div class="panel">
     <h2>候选菜单（<span id="count">0</span>）</h2>
-    <div class="add-row" style="margin-bottom:12px">
+    <div class="add-row" style="margin-bottom:6px">
       <input type="text" id="newName" placeholder="菜品名，如：麻辣烫" />
-      <input type="text" id="newTags" placeholder="标签，可选" style="max-width:130px" />
+      <input type="text" id="newTags" list="tagOptions" placeholder="标签，可选（从提示里选）" style="max-width:160px" />
       <input type="number" id="newPrice" placeholder="价格" style="max-width:90px" />
       <button class="btn" id="addBtn">添加</button>
+    </div>
+    <!-- 有效标签词表（T4）：后端对词表外的标签故意回 422，这里先把能用的词摆出来 -->
+    <datalist id="tagOptions">
+      <option value="川湘"></option><option value="北方"></option><option value="西北"></option>
+      <option value="西式"></option><option value="日韩"></option><option value="江浙"></option>
+      <option value="粤式"></option><option value="其他"></option>
+      <option value="川味"></option><option value="重口"></option><option value="清淡"></option><option value="辣"></option>
+      <option value="饭"></option><option value="面"></option><option value="粉"></option><option value="汤"></option>
+      <option value="炸物"></option><option value="轻食"></option><option value="粥"></option>
+      <option value="小食"></option><option value="家常菜"></option>
+      <option value="高蛋白"></option><option value="油炸"></option><option value="低脂"></option><option value="蔬菜"></option>
+    </datalist>
+    <div style="color:#94a3b8; font-size:12px; margin-bottom:10px;">
+      标签只能用词表里的词（逗号分隔）：菜系 川湘/北方/西北/西式/日韩/江浙/粤式/其他 ·
+      口味 川味/重口/清淡/辣 · 类型 饭/面/粉/汤/炸物/轻食/粥/小食/家常菜 · 健康 高蛋白/油炸/低脂/蔬菜
     </div>
     <input type="text" id="filter" placeholder="搜索…" style="width:100%;margin-bottom:12px" />
     <div class="list" id="list"></div>
@@ -641,10 +668,18 @@ function scoreDish(dish, profile, avoid) {
     }
   }
 
-  // 规则五：增肌目标（+20分）
-  if (profile.goals && profile.goals.includes("增肌") && dish.calories != null && dish.calories >= 600) {
+  // 规则五：增肌目标（+20分）—— 要高蛋白、热量够、且不是油炸（与后端 rules.py 同口径）
+  const dTags = dish.tags || [];
+  if (profile.goals && profile.goals.includes("增肌") && dish.calories != null && dish.calories >= 600
+      && dTags.includes("高蛋白") && !dTags.includes("油炸")) {
     score += 20;
-    hits.push("热量充足，适合增肌");
+    hits.push("高蛋白且热量充足，适合增肌");
+  }
+
+  // 规则五点五：均衡目标（+10分）—— 非油炸且非重口（旧版「均衡」没有任何规则）
+  if (profile.goals && profile.goals.includes("均衡") && !dTags.includes("油炸") && dish.heaviness !== "heavy") {
+    score += 10;
+    hits.push("清淡不油腻，营养更均衡");
   }
 
   // 规则六：控糖目标（+15分，以“清淡少油”作为简易替代指标）
@@ -821,7 +856,18 @@ async function addDish() {
     nameEl.focus();
   } catch (e) {
     // 业务错误（重名 409 / 未知标签 422 等）原样提示给用户
-    alert("添加失败：" + (e && e.message ? e.message : e));
+    const msg = e && e.message ? e.message : String(e);
+    if (String(e && e.status) === "422" || msg.indexOf("未知标签") >= 0) {
+      alert(
+        "添加失败：" + msg + "\n\n标签要用词表里的词：\n" +
+        "菜系 川湘/北方/西北/西式/日韩/江浙/粤式/其他\n" +
+        "口味 川味/重口/清淡/辣\n" +
+        "类型 饭/面/粉/汤/炸物/轻食/粥/小食/家常菜\n" +
+        "健康 高蛋白/油炸/低脂/蔬菜"
+      );
+    } else {
+      alert("添加失败：" + msg);
+    }
   }
 }
 
@@ -939,6 +985,7 @@ bindProfileSelect("profileHometown", "hometown");
 bindProfileSelect("profileCuisine", "cuisine");
 bindProfileSelect("profileGoal", "goals", v => v ? [v] : []); // 目标存成数组
 bindProfileSelect("profileMood", "mood");
+bindProfileSelect("profileMealPeriod", "meal_period", v => v || null); // 空值统一存 null（不设置）
 
 // 绑定忌口输入框（逗号分隔转数组）
 document.getElementById("profileAvoid").addEventListener("input", function (e) {
@@ -958,6 +1005,7 @@ function renderProfile() {
   document.getElementById("profileCuisine").value = p.cuisine || "";
   document.getElementById("profileGoal").value = (p.goals && p.goals[0]) || "";
   document.getElementById("profileMood").value = p.mood || "";
+  document.getElementById("profileMealPeriod").value = p.meal_period || "";
   document.getElementById("profileAvoid").value = p.avoidHard ? p.avoidHard.join(",") : "";
   document.getElementById("profileBudget").value = p.budget ?? "";
     // 回填口味多选

@@ -66,9 +66,23 @@ def score_dish(dish: dict, profile: dict, avoid: dict) -> dict:
             score += 15
             hits.append("重口菜肴，正合你意")
 
-    if "增肌" in goals and calories is not None and calories >= 600:
+    # 增肌：要高蛋白、热量够，且不能是油炸（炸鸡 / 炸串这类不因「增肌」加分）
+    # 只按 calories>=600 判会把披萨、扬州炒饭判成增肌，验收时被指出「弹炸鸡不合理」就是这个坑
+    dish_tags = dish.get("tags") or []
+    if (
+        "增肌" in goals
+        and calories is not None
+        and calories >= 600
+        and "高蛋白" in dish_tags
+        and "油炸" not in dish_tags
+    ):
         score += 20
-        hits.append("热量充足，适合增肌")
+        hits.append("高蛋白且热量充足，适合增肌")
+
+    # 均衡：非油炸且非重口 → +10（旧规则里「均衡」没有任何对应项，等于白选）
+    if "均衡" in goals and "油炸" not in dish_tags and dish.get("heaviness") != "heavy":
+        score += 10
+        hits.append("清淡不油腻，营养更均衡")
 
     if "控糖" in goals and dish.get("heaviness") == "light":
         score += 15
