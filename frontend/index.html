@@ -213,16 +213,20 @@
     <h2>候选菜单（<span id="count">0</span>）</h2>
     <div class="add-row" style="margin-bottom:6px">
       <input type="text" id="newName" placeholder="菜品名，如：麻辣烫" />
+      <select id="newCuisine" class="mini" title="菜系（必选，默认其他）" style="max-width:100px">
+        <option value="其他">其他</option>
+        <option value="川湘">川湘</option><option value="北方">北方</option><option value="西北">西北</option>
+        <option value="江浙">江浙</option><option value="粤式">粤式</option><option value="东北">东北</option>
+        <option value="云贵">云贵</option><option value="日韩">日韩</option><option value="西式">西式</option>
+        <option value="东南亚">东南亚</option>
+      </select>
       <input type="text" id="newTags" list="tagOptions" placeholder="标签，可选（从提示里选）" style="max-width:160px" />
       <input type="number" id="newPrice" placeholder="价格" style="max-width:90px" />
       <button class="btn" id="addBtn">添加</button>
     </div>
-    <!-- 有效标签词表（T4）：后端对词表外的标签故意回 422，这里先把能用的词摆出来 -->
+    <!-- 有效标签词表（T4）：后端对词表外的标签故意回 422，这里先把能用的词摆出来
+         注意：菜系不在「标签」框里填，走左边的菜系下拉（2026-12-30 复查修正） -->
     <datalist id="tagOptions">
-      <option value="川湘"></option><option value="北方"></option><option value="西北"></option>
-      <option value="西式"></option><option value="日韩"></option><option value="江浙"></option>
-      <option value="粤式"></option><option value="东北"></option><option value="云贵"></option>
-      <option value="东南亚"></option><option value="其他"></option>
       <option value="川味"></option><option value="重口"></option><option value="清淡"></option>
       <option value="辣"></option><option value="酸甜"></option><option value="鲜"></option><option value="甜"></option>
       <option value="饭"></option><option value="面"></option><option value="粉"></option><option value="汤"></option>
@@ -231,11 +235,18 @@
       <option value="火锅"></option><option value="甜品"></option><option value="饮品"></option>
       <option value="饼"></option><option value="凉菜"></option>
       <option value="高蛋白"></option><option value="油炸"></option><option value="低脂"></option><option value="蔬菜"></option>
+      <option value="花生"></option><option value="海鲜"></option><option value="牛羊肉"></option><option value="猪肉"></option>
+      <option value="鸡蛋"></option><option value="牛奶"></option><option value="香菜"></option><option value="内脏"></option>
+      <option value="葱"></option><option value="蒜"></option><option value="姜"></option><option value="萝卜"></option>
+      <option value="芹菜"></option><option value="韭菜"></option><option value="香菇"></option><option value="青椒"></option>
+      <option value="洋葱"></option>
     </datalist>
     <div style="color:#94a3b8; font-size:12px; margin-bottom:10px;">
-      标签只能用词表里的词（逗号分隔）：菜系 川湘/北方/西北/西式/日韩/江浙/粤式/东北/云贵/东南亚/其他 ·
-      口味 川味/重口/清淡/辣/酸甜/鲜/甜 · 类型 饭/面/粉/汤/炸物/轻食/粥/小食/家常菜/烧烤/火锅/甜品/饮品/饼/凉菜 ·
-      健康 高蛋白/油炸/低脂/蔬菜
+      菜系用左侧下拉选；「标签」框可填（逗号分隔）：
+      口味 川味/重口/清淡/辣/酸甜/鲜/甜 ·
+      类型 饭/面/粉/汤/炸物/轻食/粥/小食/家常菜/烧烤/火锅/甜品/饮品/饼/凉菜 ·
+      健康 高蛋白/油炸/低脂/蔬菜 ·
+      忌口食材 花生/海鲜/牛羊肉/猪肉/鸡蛋/牛奶/香菜/内脏/葱/蒜/姜/萝卜/芹菜/韭菜/香菇/青椒/洋葱
     </div>
     <input type="text" id="filter" placeholder="搜索菜名 / 标签…" style="width:100%;margin-bottom:8px" />
     <!-- 按标签筛选（菜系 / 类型 / 时段三选一或组合） -->
@@ -886,11 +897,14 @@ async function addDish() {
   }
   const tags = tagsEl.value.split(/[,，\s]+/).filter(Boolean);
   const price = Number(priceEl.value);
-  const dish = upgradeDish({ name: name, tags: tags, price: isFinite(price) && price > 0 ? price : null });
+  const cuisineEl = document.getElementById("newCuisine");
+  const cuisine = (cuisineEl && cuisineEl.value) || "其他";
+  const dish = upgradeDish({ name: name, tags: tags, price: isFinite(price) && price > 0 ? price : null, cuisine: cuisine });
   try {
     const st = await store.addDish(dish);
     applyState(st);
     nameEl.value = ""; tagsEl.value = ""; priceEl.value = "";
+    if (cuisineEl) cuisineEl.value = "其他";
     renderAll();
     nameEl.focus();
   } catch (e) {
@@ -898,11 +912,11 @@ async function addDish() {
     const msg = e && e.message ? e.message : String(e);
     if (String(e && e.status) === "422" || msg.indexOf("未知标签") >= 0) {
       alert(
-        "添加失败：" + msg + "\n\n标签要用词表里的词：\n" +
-        "菜系 川湘/北方/西北/西式/日韩/江浙/粤式/其他\n" +
-        "口味 川味/重口/清淡/辣\n" +
-        "类型 饭/面/粉/汤/炸物/轻食/粥/小食/家常菜\n" +
-        "健康 高蛋白/油炸/低脂/蔬菜"
+        "添加失败：" + msg + "\n\n「标签」框只能用这些词（菜系请用左侧下拉）：\n" +
+        "口味 川味/重口/清淡/辣/酸甜/鲜/甜\n" +
+        "类型 饭/面/粉/汤/炸物/轻食/粥/小食/家常菜/烧烤/火锅/甜品/饮品/饼/凉菜\n" +
+        "健康 高蛋白/油炸/低脂/蔬菜\n" +
+        "忌口食材 花生/海鲜/牛羊肉/猪肉/鸡蛋/牛奶/香菜/内脏/葱/蒜/姜/萝卜/芹菜/韭菜/香菇/青椒/洋葱"
       );
     } else {
       alert("添加失败：" + msg);
@@ -989,8 +1003,8 @@ function renderList() {
   list.innerHTML = order.map(function (g) {
     const rows = groups[g].map(function (d) {
       const price = d.price ? '<span class="price">￥' + d.price + "</span>" : "";
-      const allTags = d.tags || [];
-      const brief = allTags.slice(0, 4).join(" · ") + (allTags.length > 4 ? " +" + (allTags.length - 4) : "");
+      const allTags = (d.cuisine ? [d.cuisine] : []).concat(d.tags || []);
+      const brief = allTags.slice(0, 5).join(" · ") + (allTags.length > 5 ? " +" + (allTags.length - 5) : "");
       const tag = allTags.length ? '<span class="price" title="' + esc(allTags.join(" · ")) + '">' + esc(brief) + "</span>" : "";
       const delId = d.id != null ? d.id : d.name;
       return '<div class="row">'

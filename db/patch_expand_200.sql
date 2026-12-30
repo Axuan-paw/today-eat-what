@@ -817,7 +817,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 36 云吞面：12 个标签
+-- 36 云吞面：13 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '云吞面' AS dish_name, '粤式' AS tag_name, 'cuisine' AS tag_cat
@@ -826,6 +826,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '云吞面', '鲜', 'taste'
   UNION ALL SELECT '云吞面', '高蛋白', 'health'
   UNION ALL SELECT '云吞面', '平静', 'mood'
+  UNION ALL SELECT '云吞面', '疲惫', 'mood'
   UNION ALL SELECT '云吞面', '早餐', 'meal'
   UNION ALL SELECT '云吞面', '午餐', 'meal'
   UNION ALL SELECT '云吞面', '夜宵', 'meal'
@@ -882,7 +883,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 40 艇仔粥：11 个标签
+-- 40 艇仔粥：12 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '艇仔粥' AS dish_name, '粤式' AS tag_name, 'cuisine' AS tag_cat
@@ -892,6 +893,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '艇仔粥', '低脂', 'health'
   UNION ALL SELECT '艇仔粥', '没胃口', 'mood'
   UNION ALL SELECT '艇仔粥', '平静', 'mood'
+  UNION ALL SELECT '艇仔粥', '疲惫', 'mood'
   UNION ALL SELECT '艇仔粥', '早餐', 'meal'
   UNION ALL SELECT '艇仔粥', '夜宵', 'meal'
   UNION ALL SELECT '艇仔粥', '海鲜', 'ingredient'
@@ -899,7 +901,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 41 及第粥：11 个标签
+-- 41 及第粥：12 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '及第粥' AS dish_name, '粤式' AS tag_name, 'cuisine' AS tag_cat
@@ -908,6 +910,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '及第粥', '鲜', 'taste'
   UNION ALL SELECT '及第粥', '高蛋白', 'health'
   UNION ALL SELECT '及第粥', '没胃口', 'mood'
+  UNION ALL SELECT '及第粥', '疲惫', 'mood'
   UNION ALL SELECT '及第粥', '早餐', 'meal'
   UNION ALL SELECT '及第粥', '夜宵', 'meal'
   UNION ALL SELECT '及第粥', '内脏', 'ingredient'
@@ -1067,12 +1070,13 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 52 糖醋排骨：8 个标签
+-- 52 糖醋排骨：9 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '糖醋排骨' AS dish_name, '江浙' AS tag_name, 'cuisine' AS tag_cat
   UNION ALL SELECT '糖醋排骨', '家常菜', 'type'
   UNION ALL SELECT '糖醋排骨', '酸甜', 'taste'
+  UNION ALL SELECT '糖醋排骨', '油炸', 'health'
   UNION ALL SELECT '糖醋排骨', '开心', 'mood'
   UNION ALL SELECT '糖醋排骨', '想犒劳自己', 'mood'
   UNION ALL SELECT '糖醋排骨', '午餐', 'meal'
@@ -1185,7 +1189,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 60 阳春面：9 个标签
+-- 60 阳春面：10 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '阳春面' AS dish_name, '江浙' AS tag_name, 'cuisine' AS tag_cat
@@ -1195,6 +1199,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '阳春面', '低脂', 'health'
   UNION ALL SELECT '阳春面', '平静', 'mood'
   UNION ALL SELECT '阳春面', '没胃口', 'mood'
+  UNION ALL SELECT '阳春面', '疲惫', 'mood'
   UNION ALL SELECT '阳春面', '早餐', 'meal'
   UNION ALL SELECT '阳春面', '午餐', 'meal'
 ) m JOIN dishes d ON d.name = m.dish_name
@@ -1228,13 +1233,14 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 63 松鼠桂鱼：9 个标签
+-- 63 松鼠桂鱼：10 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '松鼠桂鱼' AS dish_name, '江浙' AS tag_name, 'cuisine' AS tag_cat
   UNION ALL SELECT '松鼠桂鱼', '家常菜', 'type'
   UNION ALL SELECT '松鼠桂鱼', '酸甜', 'taste'
   UNION ALL SELECT '松鼠桂鱼', '高蛋白', 'health'
+  UNION ALL SELECT '松鼠桂鱼', '油炸', 'health'
   UNION ALL SELECT '松鼠桂鱼', '开心', 'mood'
   UNION ALL SELECT '松鼠桂鱼', '想犒劳自己', 'mood'
   UNION ALL SELECT '松鼠桂鱼', '午餐', 'meal'
@@ -1243,13 +1249,14 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 64 酒酿圆子：5 个标签
+-- 64 酒酿圆子：6 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '酒酿圆子' AS dish_name, '江浙' AS tag_name, 'cuisine' AS tag_cat
   UNION ALL SELECT '酒酿圆子', '甜品', 'type'
   UNION ALL SELECT '酒酿圆子', '酸甜', 'taste'
   UNION ALL SELECT '酒酿圆子', '开心', 'mood'
+  UNION ALL SELECT '酒酿圆子', '疲惫', 'mood'
   UNION ALL SELECT '酒酿圆子', '下午茶', 'meal'
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
@@ -1360,7 +1367,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 72 馄饨：10 个标签
+-- 72 馄饨：11 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '馄饨' AS dish_name, '北方' AS tag_name, 'cuisine' AS tag_cat
@@ -1369,6 +1376,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '馄饨', '鲜', 'taste'
   UNION ALL SELECT '馄饨', '没胃口', 'mood'
   UNION ALL SELECT '馄饨', '平静', 'mood'
+  UNION ALL SELECT '馄饨', '疲惫', 'mood'
   UNION ALL SELECT '馄饨', '早餐', 'meal'
   UNION ALL SELECT '馄饨', '夜宵', 'meal'
   UNION ALL SELECT '馄饨', '猪肉', 'ingredient'
@@ -1446,7 +1454,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 78 疙瘩汤：9 个标签
+-- 78 疙瘩汤：10 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '疙瘩汤' AS dish_name, '北方' AS tag_name, 'cuisine' AS tag_cat
@@ -1455,6 +1463,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '疙瘩汤', '鲜', 'taste'
   UNION ALL SELECT '疙瘩汤', '没胃口', 'mood'
   UNION ALL SELECT '疙瘩汤', '平静', 'mood'
+  UNION ALL SELECT '疙瘩汤', '疲惫', 'mood'
   UNION ALL SELECT '疙瘩汤', '早餐', 'meal'
   UNION ALL SELECT '疙瘩汤', '晚餐', 'meal'
   UNION ALL SELECT '疙瘩汤', '鸡蛋', 'ingredient'
@@ -1854,7 +1863,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 105 汽锅鸡：8 个标签
+-- 105 汽锅鸡：9 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '汽锅鸡' AS dish_name, '云贵' AS tag_name, 'cuisine' AS tag_cat
@@ -1863,6 +1872,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '汽锅鸡', '鲜', 'taste'
   UNION ALL SELECT '汽锅鸡', '高蛋白', 'health'
   UNION ALL SELECT '汽锅鸡', '平静', 'mood'
+  UNION ALL SELECT '汽锅鸡', '疲惫', 'mood'
   UNION ALL SELECT '汽锅鸡', '午餐', 'meal'
   UNION ALL SELECT '汽锅鸡', '晚餐', 'meal'
 ) m JOIN dishes d ON d.name = m.dish_name
@@ -1991,7 +2001,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 114 关东煮：12 个标签
+-- 114 关东煮：13 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '关东煮' AS dish_name, '日韩' AS tag_name, 'cuisine' AS tag_cat
@@ -2000,6 +2010,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '关东煮', '鲜', 'taste'
   UNION ALL SELECT '关东煮', '没胃口', 'mood'
   UNION ALL SELECT '关东煮', '平静', 'mood'
+  UNION ALL SELECT '关东煮', '疲惫', 'mood'
   UNION ALL SELECT '关东煮', '午餐', 'meal'
   UNION ALL SELECT '关东煮', '下午茶', 'meal'
   UNION ALL SELECT '关东煮', '夜宵', 'meal'
@@ -2145,7 +2156,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 124 味噌汤：10 个标签
+-- 124 味噌汤：11 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '味噌汤' AS dish_name, '日韩' AS tag_name, 'cuisine' AS tag_cat
@@ -2154,6 +2165,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '味噌汤', '鲜', 'taste'
   UNION ALL SELECT '味噌汤', '低脂', 'health'
   UNION ALL SELECT '味噌汤', '平静', 'mood'
+  UNION ALL SELECT '味噌汤', '疲惫', 'mood'
   UNION ALL SELECT '味噌汤', '早餐', 'meal'
   UNION ALL SELECT '味噌汤', '午餐', 'meal'
   UNION ALL SELECT '味噌汤', '晚餐', 'meal'
@@ -2214,7 +2226,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 129 奶油蘑菇汤：9 个标签
+-- 129 奶油蘑菇汤：10 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '奶油蘑菇汤' AS dish_name, '西式' AS tag_name, 'cuisine' AS tag_cat
@@ -2222,6 +2234,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '奶油蘑菇汤', '清淡', 'taste'
   UNION ALL SELECT '奶油蘑菇汤', '鲜', 'taste'
   UNION ALL SELECT '奶油蘑菇汤', '平静', 'mood'
+  UNION ALL SELECT '奶油蘑菇汤', '疲惫', 'mood'
   UNION ALL SELECT '奶油蘑菇汤', '午餐', 'meal'
   UNION ALL SELECT '奶油蘑菇汤', '晚餐', 'meal'
   UNION ALL SELECT '奶油蘑菇汤', '牛奶', 'ingredient'
@@ -2688,7 +2701,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 162 八宝粥：8 个标签
+-- 162 八宝粥：9 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '八宝粥' AS dish_name, '其他' AS tag_name, 'cuisine' AS tag_cat
@@ -2696,13 +2709,14 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '八宝粥', '甜', 'taste'
   UNION ALL SELECT '八宝粥', '平静', 'mood'
   UNION ALL SELECT '八宝粥', '没胃口', 'mood'
+  UNION ALL SELECT '八宝粥', '疲惫', 'mood'
   UNION ALL SELECT '八宝粥', '早餐', 'meal'
   UNION ALL SELECT '八宝粥', '下午茶', 'meal'
   UNION ALL SELECT '八宝粥', '花生', 'ingredient'
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 163 汤圆：8 个标签
+-- 163 汤圆：9 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '汤圆' AS dish_name, '其他' AS tag_name, 'cuisine' AS tag_cat
@@ -2710,6 +2724,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '汤圆', '甜', 'taste'
   UNION ALL SELECT '汤圆', '开心', 'mood'
   UNION ALL SELECT '汤圆', '想犒劳自己', 'mood'
+  UNION ALL SELECT '汤圆', '疲惫', 'mood'
   UNION ALL SELECT '汤圆', '早餐', 'meal'
   UNION ALL SELECT '汤圆', '下午茶', 'meal'
   UNION ALL SELECT '汤圆', '花生', 'ingredient'
@@ -2762,7 +2777,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 167 紫菜蛋花汤：10 个标签
+-- 167 紫菜蛋花汤：11 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '紫菜蛋花汤' AS dish_name, '其他' AS tag_name, 'cuisine' AS tag_cat
@@ -2771,6 +2786,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '紫菜蛋花汤', '低脂', 'health'
   UNION ALL SELECT '紫菜蛋花汤', '没胃口', 'mood'
   UNION ALL SELECT '紫菜蛋花汤', '平静', 'mood'
+  UNION ALL SELECT '紫菜蛋花汤', '疲惫', 'mood'
   UNION ALL SELECT '紫菜蛋花汤', '午餐', 'meal'
   UNION ALL SELECT '紫菜蛋花汤', '晚餐', 'meal'
   UNION ALL SELECT '紫菜蛋花汤', '鸡蛋', 'ingredient'
@@ -2778,7 +2794,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 168 番茄蛋汤：9 个标签
+-- 168 番茄蛋汤：10 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '番茄蛋汤' AS dish_name, '其他' AS tag_name, 'cuisine' AS tag_cat
@@ -2787,6 +2803,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '番茄蛋汤', '酸甜', 'taste'
   UNION ALL SELECT '番茄蛋汤', '低脂', 'health'
   UNION ALL SELECT '番茄蛋汤', '没胃口', 'mood'
+  UNION ALL SELECT '番茄蛋汤', '疲惫', 'mood'
   UNION ALL SELECT '番茄蛋汤', '午餐', 'meal'
   UNION ALL SELECT '番茄蛋汤', '晚餐', 'meal'
   UNION ALL SELECT '番茄蛋汤', '鸡蛋', 'ingredient'
@@ -3191,6 +3208,13 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
+-- 小米粥：1 个
+INSERT IGNORE INTO dish_tags (dish_id, tag_id)
+SELECT d.id, t.id FROM (
+            SELECT '小米粥' AS dish_name, '疲惫' AS tag_name, 'mood' AS tag_cat
+) m JOIN dishes d ON d.name = m.dish_name
+    JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
+
 -- 意式肉酱面：5 个
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
@@ -3248,12 +3272,13 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 清蒸鱼：3 个
+-- 清蒸鱼：4 个
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '清蒸鱼' AS dish_name, '海鲜' AS tag_name, 'ingredient' AS tag_cat
   UNION ALL SELECT '清蒸鱼', '葱', 'ingredient'
   UNION ALL SELECT '清蒸鱼', '姜', 'ingredient'
+  UNION ALL SELECT '清蒸鱼', '疲惫', 'mood'
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
@@ -3298,20 +3323,29 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 番茄炒蛋：2 个
+-- 番茄炒蛋：3 个
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '番茄炒蛋' AS dish_name, '鸡蛋' AS tag_name, 'ingredient' AS tag_cat
   UNION ALL SELECT '番茄炒蛋', '葱', 'ingredient'
+  UNION ALL SELECT '番茄炒蛋', '疲惫', 'mood'
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 番茄鸡蛋面：3 个
+-- 番茄鸡蛋面：4 个
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '番茄鸡蛋面' AS dish_name, '酸甜' AS tag_name, 'taste' AS tag_cat
   UNION ALL SELECT '番茄鸡蛋面', '清淡', 'taste'
   UNION ALL SELECT '番茄鸡蛋面', '鸡蛋', 'ingredient'
+  UNION ALL SELECT '番茄鸡蛋面', '疲惫', 'mood'
+) m JOIN dishes d ON d.name = m.dish_name
+    JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
+
+-- 皮蛋瘦肉粥：1 个
+INSERT IGNORE INTO dish_tags (dish_id, tag_id)
+SELECT d.id, t.id FROM (
+            SELECT '皮蛋瘦肉粥' AS dish_name, '疲惫' AS tag_name, 'mood' AS tag_cat
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
@@ -3397,5 +3431,5 @@ SELECT d.id, t.id FROM (
 
 
 -- 统计（由生成脚本打印，见 gen_expand_200.py 输出）
--- 新菜 168 道 / 新菜 dish_tags 1571 行 / 可调项 127 行（涉及 43 道菜）/ 老菜补 84 行
+-- 新菜 168 道 / 新菜 dish_tags 1588 行 / 可调项 127 行（涉及 43 道菜）/ 老菜补 89 行
 
