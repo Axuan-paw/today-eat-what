@@ -3,7 +3,7 @@
 -- 或进入 mysql 后：USE today_eat_what; SOURCE db/check_expand_1000.sql;
 -- 基准日期：2026-12-30（扩菜 200 -> 1000，新增 800 道之后）
 
-SELECT '== 1. 总量（期望 1000 / 69 / 9233 / 190）==' AS section;
+SELECT '== 1. 总量（期望 1000 / 69 / 9236 / 190）==' AS section;
 SELECT (SELECT COUNT(*) FROM dishes) AS dishes,
        (SELECT COUNT(*) FROM tags) AS tags,
        (SELECT COUNT(*) FROM dish_tags) AS dish_tags,
@@ -55,7 +55,7 @@ SELECT
   SUM(serving NOT IN ('single', 'share')) AS bad_serving
 FROM dishes;
 
-SELECT '== 8. 扩菜专项（期望 疲惫 62 / 油炸 67 / health 覆盖 655 / <=20元高蛋白非油炸 114 / 菜上 goal 词 0 / REVIEW- 0）==' AS section;
+SELECT '== 8. 扩菜专项（期望 疲惫 62 / 油炸 70 / health 覆盖 655 / <=20元高蛋白非油炸 114 / 菜上 goal 词 0 / REVIEW- 0）==' AS section;
 SELECT
   (SELECT COUNT(*) FROM dish_tags dt JOIN tags t ON t.id = dt.tag_id WHERE t.category = 'mood' AND t.name = '疲惫') AS mood_pilao,
   (SELECT COUNT(*) FROM dish_tags dt JOIN tags t ON t.id = dt.tag_id WHERE t.category = 'health' AND t.name = '油炸') AS health_youzha,
@@ -100,7 +100,7 @@ SELECT dish_id, option_name, option_value, COUNT(*) AS n
 FROM dish_options
 GROUP BY dish_id, option_name, option_value HAVING n > 1 OR CHAR_LENGTH(option_value) > 20;
 
-SELECT '== 15. 油炸 67 道名单（与 docs/36 一致）==' AS section;
+SELECT '== 15. 油炸 70 道名单（与 docs/36 一致）==' AS section;
 SET SESSION group_concat_max_len = 100000;
 SELECT t.name, COUNT(*) AS n, GROUP_CONCAT(d.name ORDER BY d.id SEPARATOR '、') AS dishes
 FROM dish_tags dt JOIN tags t ON t.id = dt.tag_id JOIN dishes d ON d.id = dt.dish_id

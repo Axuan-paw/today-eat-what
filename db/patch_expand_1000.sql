@@ -6324,7 +6324,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 356 糖醋小排：9 个标签
+-- 356 糖醋小排：10 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '糖醋小排' AS dish_name, '江浙' AS tag_name, 'cuisine' AS tag_cat
@@ -6332,6 +6332,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '糖醋小排', '酸甜', 'taste'
   UNION ALL SELECT '糖醋小排', '鲜', 'taste'
   UNION ALL SELECT '糖醋小排', '高蛋白', 'health'
+  UNION ALL SELECT '糖醋小排', '油炸', 'health'
   UNION ALL SELECT '糖醋小排', '开心', 'mood'
   UNION ALL SELECT '糖醋小排', '午餐', 'meal'
   UNION ALL SELECT '糖醋小排', '晚餐', 'meal'
@@ -7410,7 +7411,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 431 香酥鸭：10 个标签
+-- 431 香酥鸭：11 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '香酥鸭' AS dish_name, '江浙' AS tag_name, 'cuisine' AS tag_cat
@@ -7418,6 +7419,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '香酥鸭', '鲜', 'taste'
   UNION ALL SELECT '香酥鸭', '重口', 'taste'
   UNION ALL SELECT '香酥鸭', '高蛋白', 'health'
+  UNION ALL SELECT '香酥鸭', '油炸', 'health'
   UNION ALL SELECT '香酥鸭', '想犒劳自己', 'mood'
   UNION ALL SELECT '香酥鸭', '午餐', 'meal'
   UNION ALL SELECT '香酥鸭', '晚餐', 'meal'
@@ -7993,7 +7995,7 @@ SELECT d.id, t.id FROM (
 ) m JOIN dishes d ON d.name = m.dish_name
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
--- 471 糖醋鲤鱼：9 个标签
+-- 471 糖醋鲤鱼：10 个标签
 INSERT IGNORE INTO dish_tags (dish_id, tag_id)
 SELECT d.id, t.id FROM (
             SELECT '糖醋鲤鱼' AS dish_name, '北方' AS tag_name, 'cuisine' AS tag_cat
@@ -8001,6 +8003,7 @@ SELECT d.id, t.id FROM (
   UNION ALL SELECT '糖醋鲤鱼', '酸甜', 'taste'
   UNION ALL SELECT '糖醋鲤鱼', '鲜', 'taste'
   UNION ALL SELECT '糖醋鲤鱼', '高蛋白', 'health'
+  UNION ALL SELECT '糖醋鲤鱼', '油炸', 'health'
   UNION ALL SELECT '糖醋鲤鱼', '开心', 'mood'
   UNION ALL SELECT '糖醋鲤鱼', '午餐', 'meal'
   UNION ALL SELECT '糖醋鲤鱼', '晚餐', 'meal'
@@ -12948,4 +12951,4 @@ SELECT d.id, t.id FROM (
     JOIN tags   t ON t.name = m.tag_name AND t.category = m.tag_cat;
 
 
--- 合计：800 道新菜 / 7327 条 dish_tags
+-- 合计：800 道新菜 / 7330 条 dish_tags
