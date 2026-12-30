@@ -7,6 +7,9 @@ Desktop.ini
 # 编辑器
 .vscode/
 .idea/
+.project
+.pydevproject
+.settings/
 # 日志
 *.log
 # 本地机密配置（含 API Key，绝不提交）
@@ -31,3 +34,6 @@ pip-*/
 
 # genui 技能生成的临时网页（约 5.9 MB，不进库）
 genui.html
+
+# 本地排查用的一次性脚本与备份（run_sql.py / evidence.py / 删菜前的行备份），不进库
+.tmpcheck/
