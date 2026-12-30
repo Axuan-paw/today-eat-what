@@ -112,9 +112,9 @@ def main() -> int:
 
         # ---------------- /api/dishes 读取 ----------------
         st, dishes, _ = call("GET", "/api/dishes")
-        check("GET /api/dishes -> 12 道菜", st == 200 and len(dishes) == 12, f"count={len(dishes) if isinstance(dishes, list) else '?'}")
+        check("GET /api/dishes -> 32 道菜（T5 扩菜后）", st == 200 and len(dishes) == 32, f"count={len(dishes) if isinstance(dishes, list) else '?'}")
         names = [d["name"] for d in dishes]
-        check("12 道菜名单正确", "麻辣烫" in names and "沙拉" in names and "炸鸡" in names)
+        check("菜品名单含老菜与新菜", all(n in names for n in ("麻辣烫", "沙拉", "炸鸡", "皮蛋瘦肉粥", "麻辣香锅", "鸡胸肉沙拉")))
         lmt = next((d for d in dishes if d["name"] == "麻辣烫"), None)
         check("菜品带 id / 标签 / 可调项", bool(lmt and lmt["id"] and lmt["tags"] and lmt["meal_tags"] and len(lmt["options"]) == 7), f"麻辣烫 tags={lmt and lmt['tags']} meal={lmt and lmt['meal_tags']} options={lmt and len(lmt['options'])}")
         check("每道菜都有 meal 标签", all(len(d.get("meal_tags") or []) > 0 for d in dishes))
@@ -210,13 +210,17 @@ def main() -> int:
                 bad += 1
         check("搭子硬忌口 15 轮未被越过", bad == 0, f"越界={bad}")
 
-        st, r4, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "cuisine": "川湘", "meal_period": "午餐"}, "opts": {"exploreRate": 0}})
+        # T5 扩菜后「川湘」池子里多了 酸辣粉 / 麻辣香锅 / 宫保鸡丁，
+        # 用 avoidHard 把这三道排掉，让候选只剩麻辣烫，时段加分的断言才不会被新菜抢走
+        only_lmt = {"cuisine": "川湘", "avoidHard": ["酸辣粉", "麻辣香锅", "宫保鸡丁"]}
+        st, r4, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "meal_period": "午餐", **only_lmt}, "opts": {"exploreRate": 0}})
         check("meal_period=午餐 命中麻辣烫（菜系20 + 时段15 = 35，且有文案）", st == 200 and r4["dish"]["name"] == "麻辣烫" and r4["debug"]["score"] == 35 and any("时段" in h for h in r4["debug"]["hits"]), f"dish={r4.get('dish', {}).get('name')} score={r4.get('debug', {}).get('score')}")
-        st, r5, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "cuisine": "川湘", "meal_period": "早餐"}, "opts": {"exploreRate": 0}})
+        st, r5, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "meal_period": "早餐", **only_lmt}, "opts": {"exploreRate": 0}})
         check("meal_period=早餐 未命中不加时段分（只算菜系20）", st == 200 and r5["dish"]["name"] == "麻辣烫" and r5["debug"]["score"] == 20 and not any("时段" in h for h in r5["debug"]["hits"]), f"score={r5.get('debug', {}).get('score')}")
 
         st, r6, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "cuisine": "川湘", "taste": ["辣", "重口"], "goals": ["减脂"], "budget": 25, "mood": "低落", "meal_period": "午餐"}, "opts": {"exploreRate": 0}})
-        check("画像+时段组合：麻辣烫 score=80（20+15+15+15+15）", st == 200 and r6["debug"]["score"] == 80, f"score={r6.get('debug', {}).get('score')} hits={r6.get('debug', {}).get('hits')}")
+        # 2026-12-30 起 mood 标签已入库（T2），麻辣烫带「低落」→ 心情 +15 真正生效，故 80 → 95
+        check("画像+时段组合：麻辣烫 score=95（20菜系+15辣+15重口+15心情+15价格+15时段）", st == 200 and r6["debug"]["score"] == 95, f"score={r6.get('debug', {}).get('score')} hits={r6.get('debug', {}).get('hits')}")
 
         st, r7, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "budget": 1}, "opts": {"exploreRate": 0}})
         check("预算 1 元仍能推荐（预算放宽机制）", st == 200 and r7.get("dish") is not None, str(r7.get("dish", {}).get("name") if r7.get("dish") else None))
@@ -273,12 +277,12 @@ def main() -> int:
         allow_origin = {k.lower(): v for k, v in hdrs.items()}.get("access-control-allow-origin")
         check("CORS 预检放行 127.0.0.1:5173", st == 200 and allow_origin == "http://127.0.0.1:5173", f"status={st} allow-origin={allow_origin}")
 
-        # 收尾：删掉剩余的测试菜，确认 dishes 回到 12
+        # 收尾：删掉剩余的测试菜，确认 dishes 回到 32
         for cid in list(created_ids):
             call("DELETE", f"/api/dishes/{cid}")
             created_ids.remove(cid)
         st, final_dishes, _ = call("GET", "/api/dishes")
-        check("清理后 dishes 回到 12 道", len(final_dishes) == 12, f"count={len(final_dishes)}")
+        check("清理后 dishes 回到 32 道", len(final_dishes) == 32, f"count={len(final_dishes)}")
 
     finally:
         # 1) 删除本次测试新建的菜
