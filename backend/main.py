@@ -12,6 +12,7 @@ from app.routers import auth as auth_router
 from app.routers import chat as chat_router
 from app.routers import settings as settings_router
 from app.routers import system as system_router
+from app.routers import vision as vision_router
 
 app = FastAPI(title="今天吃什么 API", version="3.0")
 
@@ -52,6 +53,7 @@ app.include_router(recommend.router)
 app.include_router(chat_router.router)
 app.include_router(settings_router.router)
 app.include_router(system_router.router)
+app.include_router(vision_router.router)
 app.include_router(auth_router.router)
 
 

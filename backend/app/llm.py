@@ -457,3 +457,45 @@ def complete_json(
         meta=meta,
     )
     return res["data"]
+
+
+def complete_vision_json(
+    system: str,
+    user_text: str,
+    image_data_uri: str,
+    meta: dict[str, Any] | None = None,
+    purpose: str = "vision",
+    timeout: float = 30,
+) -> dict:
+    """视觉多模态调用：OpenAI-compatible 的 image_url data URI，返回解析后的 JSON 对象。
+
+    默认复用 LLM_* 的 provider/base_url/api_key；若配置了 VISION_* 则优先用 VISION_*。
+    统一走 _governed_call（超时/重试/限流/并发/用量日志），mock 模式按 meta 返回。
+    """
+    cfg = settings.get_llm_runtime()
+    provider = cfg["provider"]
+    model = cfg.get("vision_model") or cfg.get("model")
+    base_url = cfg.get("vision_base_url") or cfg.get("base_url")
+    api_key = cfg.get("vision_api_key") or cfg.get("api_key")
+    messages = [
+        {"role": "system", "content": system},
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": user_text},
+                {"type": "image_url", "image_url": {"url": image_data_uri}},
+            ],
+        },
+    ]
+    res = _governed_call(
+        messages,
+        timeout=timeout,
+        purpose=purpose,
+        model=model,
+        base_url=base_url,
+        api_key=api_key,
+        provider=provider,
+        expect_json=True,
+        meta=meta,
+    )
+    return res["data"]
