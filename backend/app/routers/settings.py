@@ -1,18 +1,22 @@
 """设置路由：/api/settings/llm
 
-GET  /api/settings/llm        读取模型配置（api_key 只回 api_key_set，不回字面量）
-PUT  /api/settings/llm        局部更新 backend/.env 中的 LLM_* / VISION_* 键
-POST /api/settings/llm/test   发一个最小 chat 请求测试连通性（≤10s），返回 {ok, detail}
+GET  /api/settings/llm          读取模型配置（api_key 只回 api_key_set，不回字面量）
+PUT  /api/settings/llm          局部更新 backend/.env 中的 LLM_* / VISION_* 键
+POST /api/settings/llm/test     发一个最小 chat 请求测试连通性（≤10s），返回 {ok, detail}
+GET  /api/settings/llm/usage    近 N 天模型调用用量/成本（有 token 按当前用户，无 token 全局）
+
+M3-e：/test 也统一走 llm 的治理层（超时/重试/限流/llm_call_log，purpose="test"），mock 模式同样记一行日志。
 """
 
 from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .. import llm, settings
+from .. import db, llm, settings
+from ..auth import current_user_id
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -44,17 +48,14 @@ def put_llm_settings(patch: LLMSettingsPatch):
 @router.post("/llm/test", summary="测试模型连接（当前配置或本次传入的覆盖参数）")
 def test_llm_settings(patch: Optional[LLMSettingsPatch] = None):
     cfg = settings.get_llm_runtime()
-    # mock 模式（测试环境）：直接成功，不联网
-    if (cfg["provider"] or "").lower() == "mock":
-        return {"ok": True, "detail": "连接成功（mock 模式：未联网，仅自检）"}
-
     overrides = patch.model_dump(exclude_unset=True) if patch else {}
     provider = (overrides.get("provider") or cfg["provider"] or "").lower()
+    # 环境变量/配置整体为 mock 时，测试连接一律走 mock 自检（避免页面表单里的 provider 覆盖 mock 后误连真实网络）
+    if (cfg["provider"] or "").lower() == "mock":
+        provider = "mock"
     base_url = overrides.get("base_url") or cfg["base_url"]
     model = overrides.get("model") or cfg["model"]
     api_key = overrides.get("api_key") if overrides.get("api_key") else cfg["api_key"]
-    if provider == "mock":
-        return {"ok": True, "detail": "连接成功（mock 模式：未联网，仅自检）"}
 
     try:
         reply = llm.chat(
@@ -64,10 +65,67 @@ def test_llm_settings(patch: Optional[LLMSettingsPatch] = None):
             base_url=base_url,
             api_key=api_key,
             provider=provider,
+            purpose="test",
         )
+        if provider == "mock":
+            return {"ok": True, "detail": "连接成功（mock 模式：未联网，仅自检）"}
         snippet = reply.replace("\n", " ")[:40]
         return {"ok": True, "detail": f"连接成功（{model or '默认模型'}）：{snippet}"}
     except llm.LLMError as exc:
         return {"ok": False, "detail": str(exc)}
     except Exception as exc:  # 兜底：任何异常都以 {ok:false} 返回，不抛 500
         return {"ok": False, "detail": f"连接失败：{exc}"}
+
+
+@router.get("/llm/usage", summary="近 N 天模型调用用量（calls/tokens/成本/平均耗时/by_model）")
+def llm_usage(days: int = Query(7, ge=1, le=90)):
+    uid = current_user_id.get()
+    where = "created_at >= DATE_SUB(NOW(), INTERVAL %s DAY)"
+    params: list = [days]
+    if uid is not None:
+        where += " AND user_id = %s"
+        params.append(uid)
+
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT COUNT(*) AS calls, "
+            "COALESCE(SUM(ok = 1), 0) AS ok_calls, "
+            "COALESCE(SUM(ok = 0), 0) AS failed_calls, "
+            "COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens, "
+            "COALESCE(SUM(completion_tokens), 0) AS completion_tokens, "
+            "COALESCE(SUM(estimated_cost), 0) AS estimated_cost, "
+            "AVG(latency_ms) AS avg_latency_ms "
+            f"FROM llm_call_log WHERE {where}",
+            params,
+        )
+        row = cur.fetchone() or {}
+        cur.execute(
+            "SELECT COALESCE(model, '(unknown)') AS model, "
+            "COUNT(*) AS calls, "
+            "COALESCE(SUM(COALESCE(prompt_tokens, 0) + COALESCE(completion_tokens, 0)), 0) AS tokens, "
+            "COALESCE(SUM(estimated_cost), 0) AS cost "
+            f"FROM llm_call_log WHERE {where} "
+            "GROUP BY model ORDER BY calls DESC, model",
+            params,
+        )
+        by_model_rows = cur.fetchall()
+
+    avg_latency = row.get("avg_latency_ms")
+    return {
+        "calls": int(row.get("calls") or 0),
+        "ok_calls": int(row.get("ok_calls") or 0),
+        "failed_calls": int(row.get("failed_calls") or 0),
+        "prompt_tokens": int(row.get("prompt_tokens") or 0),
+        "completion_tokens": int(row.get("completion_tokens") or 0),
+        "estimated_cost": round(float(row.get("estimated_cost") or 0), 6),
+        "avg_latency_ms": int(round(float(avg_latency))) if avg_latency is not None else 0,
+        "by_model": [
+            {
+                "model": r.get("model"),
+                "calls": int(r.get("calls") or 0),
+                "tokens": int(r.get("tokens") or 0),
+                "cost": round(float(r.get("cost") or 0), 6),
+            }
+            for r in (by_model_rows or [])
+        ],
+    }

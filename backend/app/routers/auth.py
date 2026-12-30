@@ -66,9 +66,13 @@ def register(body: RegisterIn):
         raise HTTPException(status_code=409, detail="用户名已被占用")
 
 
-@router.post("/login", summary="登录（失败统一 401）")
-def login(body: LoginIn):
+@router.post("/login", summary="登录（失败统一 401；同一 IP+用户名 5 分钟内失败 ≥10 次 → 429）")
+def login(body: LoginIn, request: Request):
     username = body.username.strip()
+    client_host = request.client.host if request.client else "unknown"
+    limit_key = f"{client_host}|{username.lower()}"
+    if not auth.check_login_allowed(limit_key):
+        raise HTTPException(status_code=429, detail="登录尝试过多，请稍后再试")
     with db.cursor(commit=True) as cur:
         cur.execute(
             "SELECT id, username, password_hash FROM users WHERE username = %s",
@@ -76,7 +80,9 @@ def login(body: LoginIn):
         )
         row = cur.fetchone()
         if row is None or not auth.verify_password(body.password, row.get("password_hash")):
+            auth.record_login_failure(limit_key)
             raise HTTPException(status_code=401, detail="用户名或密码错误")
+        auth.clear_login_failures(limit_key)
         auth.cleanup_expired_sessions(cur)
         token = auth.create_session(cur, row["id"])
         return {

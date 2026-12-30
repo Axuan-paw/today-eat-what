@@ -45,6 +45,10 @@ RUNTIME_KEYS = (
     "VISION_MODEL",
     "VISION_BASE_URL",
     "VISION_API_KEY",
+    "LLM_MAX_RETRIES",
+    "LLM_RATE_LIMIT_PER_MIN",
+    "LLM_MAX_CONCURRENCY",
+    "LLM_PRICE_JSON",
 )
 
 
@@ -173,6 +177,13 @@ def get_llm_runtime() -> dict:
     else:
         default_base = preset.get("base_url", "")
         default_model = preset.get("model", "")
+    def pick_int(env_name: str, default: int) -> int:
+        raw = pick(env_name, str(default))
+        try:
+            return int(raw)
+        except Exception:
+            return default
+
     return {
         "provider": provider,
         "base_url": pick("LLM_BASE_URL", default_base),
@@ -182,4 +193,9 @@ def get_llm_runtime() -> dict:
         "vision_model": pick("VISION_MODEL", ""),
         "vision_base_url": pick("VISION_BASE_URL", ""),
         "vision_api_key": pick("VISION_API_KEY", ""),
+        # M3-e 调用治理参数（部署级；可用环境变量/.env 覆盖）
+        "max_retries": max(0, pick_int("LLM_MAX_RETRIES", 1)),
+        "rate_limit_per_min": max(0, pick_int("LLM_RATE_LIMIT_PER_MIN", 30)),
+        "max_concurrency": max(0, pick_int("LLM_MAX_CONCURRENCY", 2)),
+        "price_json": pick("LLM_PRICE_JSON", ""),
     }

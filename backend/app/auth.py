@@ -12,12 +12,19 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+import threading
+import time
 from contextvars import ContextVar
 
 from . import db
 
 PBKDF2_ITERATIONS = 120000
 SESSION_DAYS = 7
+# 登录频率限制（M3-e）：同 IP+用户名，5 分钟内失败 ≥10 次 → 429；成功登录清零
+LOGIN_WINDOW_SECONDS = 300
+LOGIN_MAX_FAILURES = 10
+_login_lock = threading.Lock()
+_login_failures: dict[str, list[float]] = {}
 
 # 当前请求所属用户 id；None = 匿名（按旧行为落到默认用户）
 current_user_id: ContextVar[int | None] = ContextVar("current_user_id", default=None)
@@ -71,6 +78,47 @@ def delete_session(cur, token: str) -> None:
 def cleanup_expired_sessions(cur) -> None:
     """顺手清理已过期会话，避免表无限增长。"""
     cur.execute("DELETE FROM user_sessions WHERE expires_at <= NOW()")
+
+
+def clear_expired_login_failures(now: float | None = None) -> None:
+    now = time.monotonic() if now is None else now
+    with _login_lock:
+        for key in list(_login_failures.keys()):
+            kept = [t for t in _login_failures[key] if now - t < LOGIN_WINDOW_SECONDS]
+            if kept:
+                _login_failures[key] = kept
+            else:
+                del _login_failures[key]
+
+
+def check_login_allowed(key: str) -> bool:
+    """返回当前是否还允许尝试登录（失败次数未达上限）。"""
+    now = time.monotonic()
+    with _login_lock:
+        kept = [t for t in _login_failures.get(key, []) if now - t < LOGIN_WINDOW_SECONDS]
+        if kept:
+            _login_failures[key] = kept
+        else:
+            _login_failures.pop(key, None)
+        return len(kept) < LOGIN_MAX_FAILURES
+
+
+def record_login_failure(key: str) -> None:
+    now = time.monotonic()
+    with _login_lock:
+        kept = [t for t in _login_failures.get(key, []) if now - t < LOGIN_WINDOW_SECONDS]
+        kept.append(now)
+        _login_failures[key] = kept
+
+
+def clear_login_failures(key: str) -> None:
+    with _login_lock:
+        _login_failures.pop(key, None)
+
+
+def reset_login_failures_for_tests() -> None:
+    with _login_lock:
+        _login_failures.clear()
 
 
 def resolve_token(token: str | None) -> int | None:

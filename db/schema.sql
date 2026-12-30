@@ -69,6 +69,25 @@ CREATE TABLE user_sessions (
   CONSTRAINT fk_user_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='登录会话表（V3.0 M3-d）';
 
+-- 模型调用日志表（V3.0 M3-e）：每次 LLM 调用（成功/失败，含 mock）写一行，不含 prompt/回复/key
+CREATE TABLE llm_call_log (
+  id                BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '调用ID，自动编号',
+  created_at        DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '调用时间',
+  user_id           INT NULL COMMENT '触发用户；匿名/系统调用为 NULL',
+  provider          VARCHAR(20) COMMENT '模型提供方：deepseek|mock|custom...',
+  model             VARCHAR(60) COMMENT '模型名',
+  purpose           VARCHAR(20) NOT NULL COMMENT '用途：chat|tags|vision|test',
+  ok                TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1=成功；0=失败',
+  error_code        VARCHAR(40) NULL COMMENT '失败错误码：timeout|http_401|rate_limited|bad_json|not_configured...',
+  prompt_tokens     INT NULL COMMENT '输入 token 数（响应 usage.prompt_tokens）',
+  completion_tokens INT NULL COMMENT '输出 token 数（响应 usage.completion_tokens）',
+  latency_ms        INT NULL COMMENT '端到端耗时（毫秒，含重试）',
+  estimated_cost    DECIMAL(10,6) NULL DEFAULT NULL COMMENT '预估成本（元，按 LLM_PRICE_JSON 估算；无价目为 0）',
+  KEY idx_llm_log_time (created_at),
+  KEY idx_llm_log_user (user_id),
+  CONSTRAINT fk_llm_call_log_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='模型调用日志与用量（V3.0 M3-e 调用治理）';
+
 
 -- ------------------------------------------------------------
 -- 2. dishes 菜品表
@@ -215,9 +234,9 @@ CREATE TABLE pick_history (
 
 -- ============================================================
 -- 执行后的自查（手动跑这几条，别猜）
---   SHOW TABLES;                                   -- 应该正好 10 张
+--   SHOW TABLES;                                   -- 应该正好 12 张（含 user_sessions、llm_call_log）
 --   SELECT COUNT(*) FROM information_schema.tables
---     WHERE table_schema='today_eat_what';         -- 应该返回 10
+--     WHERE table_schema='today_eat_what';         -- 应该返回 12
 --   SHOW CREATE TABLE user_profiles;               -- 看 user_id 是不是既 PK 又 FK
 --   SHOW CREATE TABLE dish_tags;                   -- 看联合主键和两个外键
 -- ============================================================

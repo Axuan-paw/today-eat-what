@@ -45,13 +45,16 @@ def _empty_menu_response() -> dict:
     }
 
 
-def _fallback(profile: dict, dishes: list[dict], opts: dict) -> dict:
+def _fallback(profile: dict, dishes: list[dict], opts: dict, err: Exception | None = None) -> dict:
     """模型不可用/校验失败时的规则回退（与 /api/recommend 同结构 + reply/model）。"""
     res = dict(rules.recommend(profile, dishes, opts or {}))
     if res.get("source") == "none" or res.get("dish") is None:
         base = _empty_menu_response()
         return base
-    res["reply"] = "模型暂时不可用，先用规则为你推荐：" + (res.get("reason") or "")
+    if err is not None and "限流" in str(err):
+        res["reply"] = "模型暂时不可用（模型调用受限流，请稍后再试），先用规则为你推荐：" + (res.get("reason") or "")
+    else:
+        res["reply"] = "模型暂时不可用，先用规则为你推荐：" + (res.get("reason") or "")
     res["model"] = None
     return res
 
@@ -178,5 +181,5 @@ def chat_recommend(req: ChatIn):
 
         result["model"] = settings.get_llm_runtime().get("model") or None
         return result
-    except Exception:
-        return _fallback(profile, dishes, req.opts or {})
+    except Exception as exc:
+        return _fallback(profile, dishes, req.opts or {}, err=exc)

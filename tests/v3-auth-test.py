@@ -246,6 +246,28 @@ def main() -> int:
         check("A 能看到自己的历史；B 仍为空（互不可见）",
               st == 200 and st2 == 200 and a_hist2.get("history") == ["麻辣烫"] and b_hist2.get("history") == [])
 
+        # 5) 登录频率限制（M3-e）：同一 IP+用户名 5 分钟内失败 ≥10 次 → 429；成功登录清零
+        rl_user = f"v3rl_{suffix}"
+        last_st = None
+        for _ in range(10):
+            last_st, _ = call("POST", "/api/auth/login", {"username": rl_user, "password": "wrong-password"})
+        st_rl, rl_body = call("POST", "/api/auth/login", {"username": rl_user, "password": "wrong-password"})
+        check("同一用户名连续 10 次失败后第 11 次 -> 429 登录限流",
+              last_st == 401 and st_rl == 429
+              and isinstance(rl_body, dict) and rl_body.get("detail") == "登录尝试过多，请稍后再试",
+              f"10th={last_st} 11th={st_rl}")
+        # 成功登录清零：B 先错 9 次（仍 401），随后正确登录 200，再错 1 次仍 401（不是 429）
+        b_wrong_sts = []
+        for _ in range(9):
+            st_w, _ = call("POST", "/api/auth/login", {"username": user_b, "password": "wrong-password"})
+            b_wrong_sts.append(st_w)
+        st_b_ok, login_b = call("POST", "/api/auth/login", {"username": user_b, "password": pw_b})
+        st_b_after, _ = call("POST", "/api/auth/login", {"username": user_b, "password": "wrong-password"})
+        check("成功登录后清空失败计数（再错 1 次仍 401，不是 429）",
+              all(x == 401 for x in b_wrong_sts) and st_b_ok == 200
+              and bool(isinstance(login_b, dict) and login_b.get("token")) and st_b_after == 401,
+              f"9wrong={set(b_wrong_sts)} ok={st_b_ok} after={st_b_after}")
+
         # 收尾前：dishes 仍 1000
         st, dishes = call("GET", "/api/dishes")
         check("菜品列表仍 1000 道（未受影响）", st == 200 and isinstance(dishes, list) and len(dishes) == 1000)

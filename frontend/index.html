@@ -558,6 +558,13 @@
         </div>
         <div class="hint">API Key 只保存在本机 <code>backend/.env</code>（已 gitignore）；页面只显示「已设置 / 未设置」。切换 Provider 会自动填入预设地址和模型名，可手改覆盖。</div>
       </div>
+      <div class="card" id="usageCard">
+        <div class="card-title">近 7 天模型调用用量
+          <button class="btn ghost small" id="usageRefresh" type="button">刷新</button>
+        </div>
+        <div id="usageBox" class="cap-box">加载中…</div>
+        <div class="hint">每次模型调用（含失败 / 限流 / 测试连接）都会记一行：耗时、tokens、预估成本；不存 prompt、回复原文和 API Key。登录后只统计你自己的调用；匿名时统计全局。</div>
+      </div>
       <div class="card">
         <div class="card-title">本机能力检查
           <button class="btn ghost small" id="capRefresh" type="button">重新检测</button>
@@ -1662,7 +1669,7 @@ function showView(name) {
   document.querySelectorAll(".nav-item").forEach(function (b) {
     if (b && b.classList) b.classList.toggle("active", b.getAttribute("data-view") === name);
   });
-  if (name === "settings") { loadSettings(); loadCapabilities(); }
+  if (name === "settings") { loadSettings(); loadUsage(); loadCapabilities(); }
 }
 
 function renderAvoidBanner() {
@@ -1739,6 +1746,7 @@ async function testSettings() {
   try {
     const r = await ApiStore._request("/api/settings/llm/test", { method: "POST", body: JSON.stringify(collectSettingsPayload()) }, 15000);
     setSettingsMsg((r && r.ok ? "✓ " : "✗ ") + ((r && r.detail) || ""), r && r.ok ? "ok" : "err");
+    loadUsage();
   } catch (e) {
     setSettingsMsg("测试失败：" + (e && e.message ? e.message : e), "err");
   }
@@ -1749,6 +1757,35 @@ const CAP_VERDICT = {
   local_limited: "⚠️ 勉强可跑本地小模型",
   cloud_only: "☁️ 建议只用云端模型"
 };
+
+async function loadUsage() {
+  const box = document.getElementById("usageBox");
+  if (!box) return;
+  box.textContent = "正在统计近 7 天用量…";
+  try {
+    const u = await ApiStore._request("/api/settings/llm/usage?days=7", {}, 8000);
+    const cost = Number(u.estimated_cost || 0);
+    const totalTokens = Number(u.prompt_tokens || 0) + Number(u.completion_tokens || 0);
+    let html = '<div class="cap-grid">'
+      + '<div><span>调用次数</span><b>' + esc(u.calls || 0) + ' 次</b></div>'
+      + '<div><span>成功 / 失败</span><b>' + esc(u.ok_calls || 0) + ' / ' + esc(u.failed_calls || 0) + '</b></div>'
+      + '<div><span>Tokens（入+出）</span><b>' + esc(totalTokens) + '（' + esc(u.prompt_tokens || 0) + ' + ' + esc(u.completion_tokens || 0) + '）</b></div>'
+      + '<div><span>预估成本</span><b>¥' + esc(cost.toFixed(4)) + '</b></div>'
+      + '<div><span>平均耗时</span><b>' + esc(u.avg_latency_ms || 0) + ' ms</b></div>'
+      + '</div>';
+    if ((u.by_model || []).length) {
+      html += '<ul class="cap-reasons">' + u.by_model.map(function (m) {
+        return "<li><b>" + esc(m.model || "(unknown)") + "</b>：" + esc(m.calls || 0) + " 次 · "
+          + esc(m.tokens || 0) + " tokens · ¥" + esc(Number(m.cost || 0).toFixed(4)) + "</li>";
+      }).join("") + '</ul>';
+    } else {
+      html += '<div class="hint">近 7 天还没有模型调用记录。</div>';
+    }
+    box.innerHTML = html;
+  } catch (e) {
+    box.textContent = "暂时无法读取模型用量（后端未连接或未登录已过期）：" + (e && e.message ? e.message : e);
+  }
+}
 
 async function loadCapabilities() {
   const box = document.getElementById("capBox");
@@ -1789,6 +1826,7 @@ document.getElementById("visionBtn").addEventListener("click", function () {
 document.getElementById("settingsSave").addEventListener("click", saveSettings);
 document.getElementById("settingsTest").addEventListener("click", testSettings);
 document.getElementById("capRefresh").addEventListener("click", loadCapabilities);
+document.getElementById("usageRefresh").addEventListener("click", loadUsage);
 document.getElementById("setProvider").addEventListener("change", function (e) {
   const p = SET_PRESETS[e.target.value];
   if (p && e.target.value !== "custom") {
