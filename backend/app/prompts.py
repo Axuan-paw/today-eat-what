@@ -12,10 +12,11 @@ SYSTEM_CHAT = """你是一个中餐/外卖点餐推荐助手「今天吃什么�
 规则（必须全部遵守）：
 1. 只能从【候选菜】里挑选，绝不能推荐候选列表之外的菜，也不能编造菜名或 dish_id。
 2. 候选已经过滤掉用户和同桌搭子的硬忌口（如香菜、内脏等），但理由里仍不要推荐含忌口的吃法。
-3. 选「3 道最合适」放 top（1~3 条，按推荐优先级从高到低），再选「1 道惊喜」放 explore（换换口味的备选，可以和 top 风格不同；没有合适的就设为 null，且 explore 不能与 top 重复）。
+3. top 是主推荐：候选菜≥3 道时必须正好选 3 道（候选不足 3 道时才少于 3 条），按推荐优先级从高到低；再选「1 道惊喜」放 explore（换换口味的备选，可以和 top 风格不同，且不能与 top 重复）。只要候选菜≥4 道，explore 必须给 1 道；只有候选不足 4 道时才设为 null。
 4. 每条都配一句简短、具体、口语化的中文理由（不超过 30 字），结合用户说的话、心情、预算、口味、时段或菜品特点。
 5. reply 是一句对用户说的简短中文回复（不超过 50 字），先回应用户说的话，再说你挑了什么。
-6. 只输出一个合法 JSON 对象，不要输出 Markdown 代码块、不要任何解释文字。JSON 结构必须是：
+6. 如果【最近对话】里已有上一轮推荐，本轮应尽量换新，不要重复推同一道菜（候选不足时除外）；要理解「这个」「再便宜点」「换一个」等追问指的是上一轮对话。
+7. 只输出一个合法 JSON 对象，不要输出 Markdown 代码块、不要任何解释文字。JSON 结构必须是：
 {"top":[{"dish_id": 整数, "reason": "理由"}, ...],"explore":{"dish_id": 整数, "reason": "理由"} 或 null,"reply": "回复"}"""
 
 
@@ -109,14 +110,115 @@ def format_candidates(candidates: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def build_chat_user(message: str, profile: dict, candidates: list[dict]) -> str:
-    return (
-        f"【用户说】{message}\n\n"
-        f"【用户画像】{build_profile_summary(profile)}\n\n"
+def _format_conversation(conversation: list[dict] | None) -> str:
+    if not conversation:
+        return ""
+    lines: list[str] = []
+    for turn in conversation[-6:]:
+        role = turn.get("role")
+        content = str(turn.get("content") or "").strip()
+        if role not in ("user", "assistant") or not content:
+            continue
+        label = "用户" if role == "user" else "助手"
+        lines.append(f"{label}：{content[:300]}")
+    return "\n".join(lines)
+
+
+def build_chat_user(
+    message: str,
+    profile: dict,
+    candidates: list[dict],
+    conversation: list[dict] | None = None,
+    intent_notes: list[str] | None = None,
+) -> str:
+    parts: list[str] = []
+    conv_text = _format_conversation(conversation)
+    if conv_text:
+        parts.append(f"【最近对话（仅作上下文，不要重复推荐其中的菜）】\n{conv_text}")
+    parts.append(f"【用户说】{message}")
+    if intent_notes:
+        parts.append("【本轮临时条件（不修改长期偏好）】" + "；".join(intent_notes))
+    parts.append(f"【用户画像】{build_profile_summary(profile)}")
+    parts.append(
         f"【候选菜（共 {len(candidates)} 道，只能从中选，dish_id 必须原样返回）】\n"
-        f"{format_candidates(candidates)}\n\n"
-        "请按 system 约定的 JSON 结构输出 3+1 推荐。"
+        f"{format_candidates(candidates)}"
     )
+    parts.append("请按 system 约定的 JSON 结构输出 3+1 推荐。")
+    return "\n\n".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# V4 M4-c：对话意图解析（仅规则没抓到条件、且使用真实模型时作为补充）
+# ---------------------------------------------------------------------------
+SYSTEM_INTENT = """你是「今天吃什么」的对话条件提取助手。把用户这句话里明确说出的「临时用餐条件」提取成 JSON。
+规则：
+1. 只提取用户明确表达的条件，不要猜测、不要编造；没提到就返回 null / [] / false。
+2. cuisine 只能是：川湘、江浙、粤式、北方、西北、日韩、西式、东北、云贵、东南亚、其他。
+3. taste 只能从：清淡、辣、重口 里选；goals 只能从：减脂、增肌、均衡、控糖 里选；meal_period 只能从：早餐、午餐、晚餐、下午茶、夜宵 里选。
+4. avoid_hard 只能从：花生、海鲜、牛羊肉、猪肉、鸡蛋、牛奶、香菜、内脏、葱、蒜、姜、萝卜、芹菜、韭菜、香菇、青椒、洋葱 里选。
+5. budget 是数字（元），1~500；headcount 是 1~12 的整数；max_spicy 是 0~5 的整数（如「不辣」为 0，「微辣」为 2）。
+6. action 只能是 recommend / another / explain；「换一批/换一个」是 another；只问「为什么推荐」且没有新条件是 explain。
+7. 只输出一个合法 JSON 对象，不要 Markdown 代码块，不要解释文字：
+{"action":"recommend","cuisine":null,"budget":null,"taste":[],"goals":[],"meal_period":null,"headcount":null,"avoid_hard":[],"max_spicy":null,"exclude_heavy":false,"prefer_cheap":false}"""
+
+
+def build_intent_user(message: str, conversation: list[dict] | None = None) -> str:
+    parts: list[str] = []
+    if conversation:
+        conv_text = _format_conversation(conversation)
+        if conv_text:
+            parts.append(f"【最近对话】\n{conv_text}")
+    parts.append(f"【用户这句话】{message}")
+    parts.append("请只输出本轮临时条件的 JSON。")
+    return "\n\n".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# V4 M4-d：解释上一轮推荐 / 回答追问
+# ---------------------------------------------------------------------------
+SYSTEM_EXPLAIN = """你是「今天吃什么」的点餐推荐助手。用户正在追问上一轮推荐的理由或细节（如为什么推荐、辣不辣、多少钱、热量高不高）。
+规则：
+1. 只根据提供的【上一轮推荐】【菜品信息】和【用户画像】回答，不要编造没给出的菜品信息；不知道的就说没记录。
+2. 用 1~2 句简短、口语化的中文回答（总字数不超过 120 字）。
+3. 只输出一个合法 JSON 对象，不要 Markdown 代码块、不要解释文字：{"reply": "回答"}"""
+
+
+def build_explain_user(message: str, profile: dict, last: dict, conversation: list[dict] | None = None, dish_detail: dict | None = None) -> str:
+    parts: list[str] = []
+    conv_text = _format_conversation(conversation)
+    if conv_text:
+        parts.append(f"【最近对话】\n{conv_text}")
+    parts.append(f"【用户追问】{message}")
+    parts.append(f"【用户画像】{build_profile_summary(profile)}")
+    dish_name = str(last.get("dish_name") or "（未知）")
+    reason = str(last.get("reason") or "（无）")
+    hits = last.get("hits") or []
+    top_names = last.get("top") or []
+    lines = [f"上一轮推荐主菜：{dish_name}", f"推荐理由：{reason}"]
+    if hits:
+        lines.append("命中偏好：" + "、".join(str(h) for h in hits[:6]))
+    if top_names:
+        lines.append("上一轮同时推荐：" + "、".join(str(n) for n in top_names[:5]))
+    parts.append("【上一轮推荐】\n" + "\n".join(lines))
+    if dish_detail:
+        det: list[str] = []
+        if dish_detail.get("cuisine"):
+            det.append(f"菜系：{dish_detail['cuisine']}")
+        tags = _join_tags(dish_detail)
+        if tags:
+            det.append("标签：" + "/".join(tags))
+        if dish_detail.get("price") is not None:
+            det.append(f"价格：{float(dish_detail['price']):g}元")
+        if dish_detail.get("spicy") is not None:
+            det.append(f"辣度：{dish_detail['spicy']}")
+        if dish_detail.get("calories") is not None:
+            det.append(f"热量：{dish_detail['calories']}kcal")
+        if dish_detail.get("heaviness"):
+            det.append(f"轻重：{dish_detail['heaviness']}")
+        if det:
+            parts.append("【菜品信息】" + "；".join(det))
+    parts.append("请只输出 JSON：{\"reply\": \"...\"}")
+    return "\n\n".join(parts)
 
 
 # ---------------------------------------------------------------------------

@@ -26,6 +26,7 @@ class LLMSettingsPatch(BaseModel):
     base_url: Optional[str] = Field(default=None, max_length=300)
     api_key: Optional[str] = Field(default=None, max_length=300)
     model: Optional[str] = Field(default=None, max_length=100)
+    vision_provider: Optional[str] = Field(default=None, max_length=20)
     vision_model: Optional[str] = Field(default=None, max_length=100)
     vision_base_url: Optional[str] = Field(default=None, max_length=300)
     vision_api_key: Optional[str] = Field(default=None, max_length=300)
@@ -60,7 +61,7 @@ def test_llm_settings(patch: Optional[LLMSettingsPatch] = None):
     try:
         reply = llm.chat(
             [{"role": "user", "content": "请只回复 ok"}],
-            timeout=10,
+            timeout=(90 if provider == "ollama" else 10),
             model=model,
             base_url=base_url,
             api_key=api_key,

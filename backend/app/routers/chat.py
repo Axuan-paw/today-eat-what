@@ -1,34 +1,43 @@
-"""对话推荐路由：POST /api/chat/recommend
+"""对话推荐路由：POST /api/chat/recommend、POST /api/chat/feedback
 
-流程（docs/33 §4.3、docs/34 §3.1）：
+V4（M4-b~d）流程：
 1) 读当前用户画像 + 全部可见菜（fetch_dishes）
-2) 规则预筛：filter_dishes（硬忌口过滤）→ 空则放宽预算再筛 → score_dish 打分 → 取合格池随机 40 道作为候选
-3) 拼 prompt（prompts.py）→ llm.complete_json(SYSTEM_CHAT, user, meta={"candidates": ...})
-4) 校验模型输出：top 1~3 条、dish_id 必须在候选 id 集合内且不重复；explore 非 null 时也在候选里且不与 top 重复
-5) 任一步失败（无 key/超时/HTTP 错/坏 JSON/校验失败）→ 回退 rules.recommend，source 保持 rule/none，model=None
-不记录聊天原文，不写 pick_history。
+2) 规则解析本轮临时意图（预算/菜系/口味/目标/时段/人数/忌口/换一批/问理由）；
+   仅规则没抓到条件、消息较复杂且使用真实模型时，才补一次 LLM 意图解析
+3) 用「本次请求画像」过滤候选（严格限制→预算→菜系→兜底 逐级放宽，硬忌口不放松）
+4) 规则分级预筛候选（档内随机、避开最近展示），真实模型候选数：本地 Ollama 18 道、云端 40 道
+5) 拼 prompt（带最近对话 + 本轮临时条件）→ LLM 选 3+1；任何失败回退规则
+6) 追问「为什么/辣不辣/多少钱」走解释分支（LLM 失败回退规则解释）
+不记录聊天原文，不写 pick_history；反馈只记菜名 + 动作 + 来源。
 """
 
 from __future__ import annotations
 
-import random
-
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import db, llm, prompts, rules
+from .. import db, intent, llm, prompts, rules, settings
 from ..repo import fetch_dishes
 from .profile import _current_user_id, _get_profile
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 MAX_CANDIDATES = 40
+LOCAL_MAX_CANDIDATES = 18
 MAX_TOP = 3
+MAX_CONVERSATION_TURNS = 6
+VALID_FEEDBACK_ACTIONS = {"accept", "skip", "another"}
 
 
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=500)
     opts: dict = Field(default_factory=dict)
+
+
+class FeedbackIn(BaseModel):
+    action: str = Field(min_length=1, max_length=16)
+    dish_name: str | None = Field(default=None, max_length=80)
+    source: str | None = Field(default=None, max_length=16)
 
 
 def _empty_menu_response() -> dict:
@@ -49,9 +58,7 @@ def _fallback(profile: dict, dishes: list[dict], opts: dict, err: Exception | No
     """模型不可用/校验失败时的规则回退（与 /api/recommend 同结构 + reply/model）。"""
     res = dict(rules.recommend(profile, dishes, opts or {}))
     if res.get("source") == "none" or res.get("dish") is None:
-        base = _empty_menu_response()
-        return base
-    # 对话回复文案对齐 top[0]（3+1 第一张卡），避免随机 top 与文案指向不同菜
+        return _empty_menu_response()
     top = res.get("top") or []
     reason_text = (top[0].get("reason") if top else None) or res.get("reason") or ""
     if err is not None and "限流" in str(err):
@@ -70,6 +77,46 @@ def _as_int_id(value) -> int | None:
     if isinstance(value, str) and value.strip().isdigit():
         return int(value.strip())
     return None
+
+
+def _sanitize_conversation(raw) -> list[dict]:
+    """只保留最近 6 条 user/assistant 文本，每条最多 300 字；不存储、不信任其他字段。"""
+    if not isinstance(raw, list):
+        return []
+    out: list[dict] = []
+    for item in raw[-MAX_CONVERSATION_TURNS * 2:]:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        content = item.get("content")
+        if role not in ("user", "assistant") or not isinstance(content, str):
+            continue
+        content = content.strip()
+        if not content:
+            continue
+        out.append({"role": role, "content": content[:300]})
+    return out[-MAX_CONVERSATION_TURNS:]
+
+
+def _sanitize_last_recommendation(raw) -> dict:
+    if not isinstance(raw, dict):
+        return {}
+    dish_name = raw.get("dish_name")
+    reason = raw.get("reason")
+    hits = raw.get("hits")
+    top = raw.get("top")
+    out: dict = {}
+    if isinstance(dish_name, str) and dish_name.strip():
+        out["dish_name"] = dish_name.strip()[:60]
+    if isinstance(reason, str) and reason.strip():
+        out["reason"] = reason.strip()[:240]
+    if isinstance(hits, list):
+        out["hits"] = [str(h)[:60] for h in hits[:6] if isinstance(h, (str, int, float))]
+    if isinstance(top, list):
+        out["top"] = [str(n)[:60] for n in top[:6] if isinstance(n, str) and n.strip()]
+    if isinstance(raw.get("source"), str) and raw.get("source") in ("llm", "rule"):
+        out["source"] = raw["source"]
+    return out
 
 
 def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int, dict], pool_size: int | None = None) -> dict:
@@ -98,7 +145,7 @@ def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int
         top_entries.append(
             {
                 "dish": cand_map[did],
-                "reason": reason,
+                "reason": reason[:80],
                 "score": score_map[did]["score"],
                 "hits": score_map[did]["hits"],
                 "tier": score_map[did].get("tier"),
@@ -121,16 +168,30 @@ def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int
             ereason = "换换口味，试试这道没吃过的"
         explore_entry = {
             "dish": cand_map[eid],
-            "reason": ereason,
+            "reason": ereason[:80],
             "score": score_map[eid]["score"],
             "hits": score_map[eid]["hits"],
             "tier": score_map[eid].get("tier"),
         }
+    elif len(cand_map) >= 4:
+        # 小模型常忽略可选的 explore 字段：候选≥4 且模型没给时，从候选里补 1 道未在 top 的惊喜菜，
+        # 保证前端始终是 3+1；这不是编造（必须来自候选），也不影响 top/dish=top[0]。
+        for did in cand_map:
+            if did not in seen_ids:
+                explore_entry = {
+                    "dish": cand_map[did],
+                    "reason": "换换口味，试试这道没吃过的",
+                    "score": score_map[did]["score"],
+                    "hits": score_map[did]["hits"],
+                    "tier": score_map[did].get("tier"),
+                }
+                break
 
     reply = data.get("reply")
     reply = reply.strip() if isinstance(reply, str) else ""
     if not reply:
         reply = "已为你挑好，看看合不合口味。"
+    reply = reply[:160]
 
     first = top_entries[0]
     debug = {"score": first["score"], "hits": first["hits"], "tier": first["tier"]}
@@ -148,57 +209,224 @@ def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int
     }
 
 
-@router.post("/recommend", summary="对话式推荐：规则预筛候选 → LLM 选 3+1 → 失败自动回退规则")
+def _intent_summary(parsed: dict, relaxed: list[str] | None, used_llm: bool) -> dict:
+    applied = intent.describe_applied(parsed)
+    constraints = {}
+    for k in ("cuisine", "budget", "taste", "goals", "meal_period", "headcount", "avoid_hard", "max_spicy", "exclude_heavy", "prefer_cheap"):
+        v = parsed.get(k)
+        if v is None or v is False or v == []:
+            continue
+        constraints[k] = v
+    # 注意：0 是有效值（不辣 max_spicy=0），不能用 not v / v in (..., False) 判断
+    return {
+        "action": parsed.get("action") or "recommend",
+        "applied": applied,
+        "relaxed": list(dict.fromkeys(relaxed or [])),
+        "used_llm": bool(used_llm),
+        "constraints": constraints,
+    }
+
+
+def _resolve_intent(message: str, opts: dict, runtime: dict) -> tuple[dict, bool]:
+    """规则解析为主；满足条件时用 LLM 补充没抓到的条件（模型失败静默忽略）。"""
+    parsed = intent.parse_intent(message)
+    if parsed.get("action") == "explain":
+        return parsed, False
+    provider = (runtime.get("provider") or "").lower()
+    force = bool(opts.get("forceLlmIntent") or opts.get("force_llm_intent"))
+    if not intent.should_try_llm_intent(parsed, message, provider, force=force):
+        return parsed, False
+    try:
+        conv = _sanitize_conversation(opts.get("conversation"))
+        timeout = 120 if provider == "ollama" else 15
+        data = llm.complete_json(
+            prompts.SYSTEM_INTENT,
+            prompts.build_intent_user(message, conv),
+            meta={"fallback": parsed},
+            purpose="intent",
+            timeout=timeout,
+        )
+        merged = intent.merge_llm_intent(parsed, data if isinstance(data, dict) else {})
+        return merged, True
+    except Exception:
+        return parsed, False
+
+
+def _rule_explain(last: dict, dish_detail: dict | None) -> str:
+    name = last.get("dish_name")
+    if not name:
+        return "我还没有上一轮推荐可以解释。先告诉我口味、预算或想吃什么，我帮你挑一轮再解释。"
+    parts = [f"上一轮主推「{name}」"]
+    if last.get("reason"):
+        parts.append("推荐理由：" + str(last["reason"]))
+    elif dish_detail:
+        tags = "、".join(str(t) for t in (dish_detail.get("tags") or [])[:3])
+        if tags:
+            parts.append("菜品标签：" + tags)
+    details: list[str] = []
+    if dish_detail:
+        if dish_detail.get("price") is not None:
+            details.append(f"参考价 {float(dish_detail['price']):g} 元")
+        if dish_detail.get("spicy") is not None:
+            details.append(f"辣度 {dish_detail['spicy']}")
+        if dish_detail.get("calories") is not None:
+            details.append(f"约 {dish_detail['calories']} kcal")
+    if details:
+        parts.append("菜品信息：" + "，".join(details))
+    return "；".join(parts)[:240]
+
+
+def _explain_reply(profile: dict, message: str, opts: dict, dishes: list[dict], parsed: dict) -> dict:
+    last = _sanitize_last_recommendation(opts.get("lastRecommendation") or opts.get("last_recommendation"))
+    conv = _sanitize_conversation(opts.get("conversation"))
+    dish_detail = None
+    if last.get("dish_name"):
+        dish_detail = next((d for d in dishes if d.get("name") == last["dish_name"]), None)
+    rule_reply = _rule_explain(last, dish_detail)
+    runtime = settings.get_llm_runtime()
+    provider = (runtime.get("provider") or "").lower()
+    timeout = 120 if provider == "ollama" else 15
+    reply = rule_reply
+    source = "rule"
+    model = None
+    if last.get("dish_name"):
+        try:
+            data = llm.complete_json(
+                prompts.SYSTEM_EXPLAIN,
+                prompts.build_explain_user(message, profile, last, conv, dish_detail),
+                meta={"fallback": {"reply": rule_reply}},
+                purpose="explain",
+                timeout=timeout,
+            )
+            llm_reply = data.get("reply") if isinstance(data, dict) else None
+            if isinstance(llm_reply, str) and llm_reply.strip():
+                reply = llm_reply.strip()[:240]
+                source = "llm"
+                model = runtime.get("model") or None
+        except Exception:
+            pass
+    return {
+        "dish": None,
+        "reason": reply,
+        "source": source,
+        "strategy": "explain",
+        "debug": {"score": None, "hits": last.get("hits") or []},
+        "top": [],
+        "explore": None,
+        "reply": reply,
+        "model": model,
+        "intent": _intent_summary(parsed, [], False),
+    }
+
+
+@router.post("/recommend", summary="对话式推荐：意图解析→临时条件过滤→规则预筛→LLM 选 3+1→失败回退规则")
 def chat_recommend(req: ChatIn):
     message = (req.message or "").strip()
     if not message:
         return _empty_menu_response()
+    opts = req.opts or {}
+    runtime = settings.get_llm_runtime()
+    provider = (runtime.get("provider") or "").lower()
 
     with db.cursor() as cur:
         profile = _get_profile(cur)
         me = _current_user_id(cur)
         dishes = fetch_dishes(cur, me=me, include_mine=True)
 
-    # 1) 规则预筛（与 rules.recommend 同口径：硬忌口/菜系/预算；空则放宽预算）
-    avoid = rules.merge_avoid(profile)
-    pool = rules.filter_dishes(dishes, profile)
-    if not pool:
-        relaxed = dict(profile)
-        relaxed["budget"] = None
-        pool = rules.filter_dishes(dishes, relaxed)
-    if not pool:
-        return _empty_menu_response()
+    parsed, llm_intent_used = _resolve_intent(message, opts, runtime)
 
-    # 2) 打分后按「优秀/标准/合格」分级候选池（档内随机、尽量避开最近展示过的菜），
-    #    最多取 40 道给模型；避免候选永远是固定最高分，也避免多轮推荐同一批菜
-    scored = [{"dish": d, **rules.score_dish(d, profile, avoid)} for d in pool]
+    # 追问上一轮推荐：为什么 / 辣不辣 / 多少钱
+    if parsed.get("action") == "explain":
+        return _explain_reply(profile, message, opts, dishes, parsed)
+
+    # 临时条件过滤候选；无结果逐级放宽（硬忌口不放松）
+    pool, eff_profile, relaxed = intent.build_pool(dishes, profile, parsed)
+    intent_info = _intent_summary(parsed, relaxed, llm_intent_used)
+    if not pool:
+        base = _empty_menu_response()
+        base["intent"] = intent_info
+        return base
+
+    avoid = rules.merge_avoid(eff_profile)
+    scored = [{"dish": d, **rules.score_dish(d, eff_profile, avoid)} for d in pool]
     scored = [s for s in scored if not s.get("rejected")]
     if not scored:
-        return _empty_menu_response()
-    opts = req.opts or {}
-    qualified_all = rules.qualified_scored(scored, profile)
+        base = _empty_menu_response()
+        base["intent"] = intent_info
+        return base
+
+    qualified_all = rules.qualified_scored(scored, eff_profile)
+    limit = LOCAL_MAX_CANDIDATES if provider == "ollama" else MAX_CANDIDATES
     top_scored = rules.candidate_scored(
         scored,
-        profile,
+        eff_profile,
         recent_shown=opts.get("recentShown") or opts.get("recent_shown") or [],
         history=opts.get("history") or [],
-        limit=MAX_CANDIDATES,
+        limit=limit,
     )
     if not top_scored:
-        return _empty_menu_response()
+        base = _empty_menu_response()
+        base["intent"] = intent_info
+        return base
 
     candidates = [{"id": s["dish"]["id"], "dish": s["dish"]} for s in top_scored]
     cand_map = {s["dish"]["id"]: s["dish"] for s in top_scored}
     score_map = {s["dish"]["id"]: {"score": s["score"], "hits": s["hits"], "tier": s.get("tier")} for s in top_scored}
+    conversation = _sanitize_conversation(opts.get("conversation"))
 
-    # 3) 调模型（mock / 真实）；任何失败都回退规则
     try:
-        user_prompt = prompts.build_chat_user(message, profile, candidates)
-        data = llm.complete_json(prompts.SYSTEM_CHAT, user_prompt, meta={"candidates": candidates})
+        user_prompt = prompts.build_chat_user(
+            message,
+            eff_profile,
+            candidates,
+            conversation=conversation,
+            intent_notes=intent.describe_applied(parsed),
+        )
+        timeout = 120 if provider == "ollama" else 20
+        data = llm.complete_json(
+            prompts.SYSTEM_CHAT,
+            user_prompt,
+            meta={"candidates": candidates},
+            purpose="chat",
+            timeout=timeout,
+        )
         result = _parse_llm_result(data, cand_map, score_map, pool_size=len(qualified_all))
-        from .. import settings
-
-        result["model"] = settings.get_llm_runtime().get("model") or None
+        result["model"] = runtime.get("model") or None
+        result["intent"] = intent_info
         return result
     except Exception as exc:
-        return _fallback(profile, dishes, req.opts or {}, err=exc)
+        fb = _fallback(eff_profile, pool, opts, err=exc)
+        fb["intent"] = intent_info
+        return fb
+
+
+@router.post("/feedback", summary="记录推荐反馈（accept/skip/another；不存对话原文）")
+def chat_feedback(req: FeedbackIn):
+    action = (req.action or "").strip().lower()
+    if action not in VALID_FEEDBACK_ACTIONS:
+        raise HTTPException(status_code=422, detail="action 只能是 accept / skip / another")
+    name = (req.dish_name or "").strip()
+    if action in ("accept", "skip") and not name:
+        raise HTTPException(status_code=422, detail="accept / skip 需要 dish_name")
+    source = req.source if req.source in ("llm", "rule", "random") else None
+
+    with db.cursor(commit=True) as cur:
+        uid = _current_user_id(cur)
+        did = None
+        if name:
+            cur.execute(
+                "SELECT id FROM dishes WHERE name = %s AND (owner_id IS NULL OR owner_id = %s)",
+                (name, uid),
+            )
+            row = cur.fetchone()
+            if row:
+                did = row["id"]
+            elif action in ("accept", "skip"):
+                raise HTTPException(status_code=404, detail=f"找不到菜品「{name}」")
+        cur.execute(
+            "INSERT INTO recommendation_feedback (user_id, dish_id, dish_name, action, source) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (uid, did, name[:80], action, source),
+        )
+        fid = cur.lastrowid
+    return {"ok": True, "id": int(fid)}

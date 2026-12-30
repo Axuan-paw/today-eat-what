@@ -30,6 +30,7 @@ FIELD_TO_KEY: dict[str, str] = {
     "base_url": "LLM_BASE_URL",
     "api_key": "LLM_API_KEY",
     "model": "LLM_MODEL",
+    "vision_provider": "VISION_PROVIDER",
     "vision_model": "VISION_MODEL",
     "vision_base_url": "VISION_BASE_URL",
     "vision_api_key": "VISION_API_KEY",
@@ -42,6 +43,7 @@ RUNTIME_KEYS = (
     "LLM_API_KEY",
     "LLM_MODEL",
     "LLM_MOCK_MODE",
+    "VISION_PROVIDER",
     "VISION_MODEL",
     "VISION_BASE_URL",
     "VISION_API_KEY",
@@ -112,6 +114,7 @@ def get_llm_settings() -> dict:
         "base_url": _clean(f.get("LLM_BASE_URL")) or preset.get("base_url", ""),
         "model": _clean(f.get("LLM_MODEL")) or preset.get("model", ""),
         "api_key_set": bool(_clean(f.get("LLM_API_KEY"))),
+        "vision_provider": _clean(f.get("VISION_PROVIDER")),
         "vision_model": _clean(f.get("VISION_MODEL")),
         "vision_base_url": _clean(f.get("VISION_BASE_URL")),
         "vision_api_key_set": bool(_clean(f.get("VISION_API_KEY"))),
@@ -140,6 +143,11 @@ def update_llm_settings(patch: dict) -> dict:
                 updates["LLM_BASE_URL"] = PRESETS[prov]["base_url"]
             if "model" not in allowed or not _clean(patch.get("model")):
                 updates["LLM_MODEL"] = PRESETS[prov]["model"]
+    if "vision_provider" in allowed:
+        vp = _clean(patch.get("vision_provider")).lower()
+        if vp and vp not in PRESETS:
+            raise ValueError(f"不支持的 vision_provider「{vp}」，可选空（复用文本）或：{', '.join(PRESETS)}")
+        updates["VISION_PROVIDER"] = vp
 
     for field in ("base_url", "model", "api_key", "vision_model", "vision_base_url", "vision_api_key"):
         if field in allowed and field not in ("provider",):
@@ -190,6 +198,7 @@ def get_llm_runtime() -> dict:
         "api_key": pick("LLM_API_KEY", ""),
         "model": pick("LLM_MODEL", default_model),
         "mock_mode": pick("LLM_MOCK_MODE", "ok").lower(),
+        "vision_provider": pick("VISION_PROVIDER", "").lower(),
         "vision_model": pick("VISION_MODEL", ""),
         "vision_base_url": pick("VISION_BASE_URL", ""),
         "vision_api_key": pick("VISION_API_KEY", ""),

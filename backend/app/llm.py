@@ -473,10 +473,18 @@ def complete_vision_json(
     统一走 _governed_call（超时/重试/限流/并发/用量日志），mock 模式按 meta 返回。
     """
     cfg = settings.get_llm_runtime()
-    provider = cfg["provider"]
-    model = cfg.get("vision_model") or cfg.get("model")
-    base_url = cfg.get("vision_base_url") or cfg.get("base_url")
-    api_key = cfg.get("vision_api_key") or cfg.get("api_key")
+    text_provider = (cfg.get("provider") or "").lower()
+    provider = (cfg.get("vision_provider") or text_provider).lower()
+    if provider == text_provider:
+        model = cfg.get("vision_model") or cfg.get("model")
+        base_url = cfg.get("vision_base_url") or cfg.get("base_url")
+        api_key = cfg.get("vision_api_key") or cfg.get("api_key")
+    else:
+        # 文本/视觉用不同 Provider：不回退文本 Key，避免把云端 Key 发给本地或别的服务
+        preset = settings.PRESETS.get(provider, {})
+        model = cfg.get("vision_model") or ""
+        base_url = cfg.get("vision_base_url") or preset.get("base_url", "")
+        api_key = cfg.get("vision_api_key") or ""
     messages = [
         {"role": "system", "content": system},
         {

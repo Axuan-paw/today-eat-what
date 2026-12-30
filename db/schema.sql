@@ -232,11 +232,31 @@ CREATE TABLE pick_history (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='抽取历史流水：V3.0 长期记忆的地基';
 
 
+-- ------------------------------------------------------------
+-- 11. recommendation_feedback 推荐反馈（V4 / M4-d）
+--     记录「就吃这个 / 不感兴趣 / 换一批」，为后续记忆调权留数据；
+--     只存菜名与动作，不存对话原文；匿名用户记为默认用户（users 最小 id），删用户时置空。
+-- ------------------------------------------------------------
+CREATE TABLE recommendation_feedback (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '记录ID',
+  user_id     INT NULL COMMENT '谁点的 → users.id（匿名记默认用户；删用户时置空）',
+  dish_id     INT NULL COMMENT '关联菜品 → dishes.id（可空：换一批可为空）',
+  dish_name   VARCHAR(80) NOT NULL DEFAULT '' COMMENT '菜品名称快照',
+  action      VARCHAR(16) NOT NULL COMMENT '动作：accept|skip|another',
+  source      VARCHAR(16) NULL COMMENT '推荐来源：llm|rule|random',
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '反馈时间',
+  KEY idx_feedback_user_time (user_id, created_at),
+  KEY idx_feedback_dish (dish_id),
+  CONSTRAINT fk_feedback_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_feedback_dish FOREIGN KEY (dish_id) REFERENCES dishes(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='推荐反馈（就吃这个/不感兴趣/换一批）';
+
+
 -- ============================================================
 -- 执行后的自查（手动跑这几条，别猜）
---   SHOW TABLES;                                   -- 应该正好 12 张（含 user_sessions、llm_call_log）
+--   SHOW TABLES;                                   -- 应该正好 13 张（含 user_sessions、llm_call_log、recommendation_feedback）
 --   SELECT COUNT(*) FROM information_schema.tables
---     WHERE table_schema='today_eat_what';         -- 应该返回 12
+--     WHERE table_schema='today_eat_what';         -- 应该返回 13
 --   SHOW CREATE TABLE user_profiles;               -- 看 user_id 是不是既 PK 又 FK
 --   SHOW CREATE TABLE dish_tags;                   -- 看联合主键和两个外键
 -- ============================================================

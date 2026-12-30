@@ -227,6 +227,10 @@
   .rec-reason { font-size: 11px; min-height: 0; line-height: 1.45; }
   .rec-tags .mini-tag { font-size: 10px; padding: 1px 6px; }
   .rec-card .choose { padding: 5px 10px; font-size: 11px; border-radius: 8px; align-self: flex-start; width: auto; }
+  .rec-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .rec-actions .skip-card { padding: 5px 8px; font-size: 11px; border-radius: 8px; }
+  .rec-card.skipped { opacity: .45; }
+  .chat-intent-note { align-self: flex-start; font-size: 11px; color: var(--muted); background: #f8f1e6; border: 1px dashed var(--line); border-radius: 10px; padding: 5px 9px; line-height: 1.5; max-width: 90%; }
   .chat-cards .rec-card { padding: 9px 10px; }
   .chat-rec-box { align-self: stretch; }
   .chat-rec-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); margin: 2px 0 4px; }
@@ -681,8 +685,18 @@
           <label class="field"><span>模型名</span>
             <input type="text" id="setModel" placeholder="deepseek-chat" autocomplete="off" />
           </label>
+          <label class="field"><span>视觉 Provider（可选，留空复用文本 Provider）</span>
+            <select id="setVisionProvider">
+              <option value="">复用文本 Provider</option>
+              <option value="deepseek">DeepSeek</option>
+              <option value="kimi">Kimi（Moonshot）</option>
+              <option value="openai">OpenAI</option>
+              <option value="ollama">本地 Ollama</option>
+              <option value="custom">自定义（手填）</option>
+            </select>
+          </label>
           <label class="field"><span>视觉模型名（可选，图片识别用）</span>
-            <input type="text" id="setVisionModel" placeholder="如：qwen2.5-vl / 留空复用文本模型" autocomplete="off" />
+            <input type="text" id="setVisionModel" placeholder="如：qwen2.5vl:3b / 留空复用文本模型" autocomplete="off" />
           </label>
           <label class="field"><span>视觉 Base URL（可选，留空复用文本接口）</span>
             <input type="text" id="setVisionBaseUrl" placeholder="留空复用上方 Base URL" autocomplete="off" />
@@ -777,7 +791,7 @@ const DEFAULT_PROFILE = {
   mood: "平静",          // 心情：默认平静
   headcount: 1,          // 人数：默认 1 人（预留）
   diningCompanions: [],  // 饭搭子忌口：空数组（预留）
-  portionSize: "medium", // 饭量：默认中（预留）
+  portionSize: "中", // 饭量：默认中（预留；后端字段 varchar(5)，与数据库历史值一致）
   age: null,             // 年龄：未设置（预留）
   gender: null,          // 性别：未设置（预留）
   meal_period: null      // 用餐时段：未设置（本次可改的上下文）
@@ -1582,7 +1596,10 @@ function recCardHtml(entry, index, isExplore) {
     + '<div class="rec-name">' + esc(d.name) + '</div>'
     + '<div class="rec-tags">' + tags.map(function (t) { return '<span class="mini-tag">' + esc(t) + '</span>'; }).join("") + '</div>'
     + '<div class="rec-reason">' + esc(reason) + '</div>'
+    + '<div class="rec-actions">'
     + '<button class="btn primary choose" data-dish="' + esc(d.name) + '">就吃这个</button>'
+    + '<button class="btn ghost small skip-card" type="button" data-skip="' + esc(d.name) + '">不感兴趣</button>'
+    + '</div>'
     + '</article>';
 }
 
@@ -1614,6 +1631,7 @@ function showRecommendation(r) {
   }
   const explore = (r && r.explore) || null;
   if (!top.length) { hideRecommendation(); return; }
+  setLastRecContext(r);
 
   grid.innerHTML = top.map(function (e, i) { return recCardHtml(e, i, false); }).join("");
   exploreWrap.innerHTML = explore ? recCardHtml(explore, 0, true) : "";
@@ -1629,6 +1647,9 @@ document.getElementById("recToggle").addEventListener("click", function () {
 function chooseDish(name) {
   const d = state.dishes.find(function (x) { return x.name === name; });
   if (!d) return;
+  if (lastRecContext && (lastRecContext.dish_name === name || (lastRecContext.names || []).indexOf(name) >= 0)) {
+    recordFeedback("accept", name, lastRecContext.source);
+  }
   state.current = d;
   save();
   renderAll();
@@ -2150,6 +2171,8 @@ document.getElementById("list").addEventListener("click", function (e) {
 ["recGrid", "exploreWrap"].forEach(function (id) {
   const el = document.getElementById(id);
   if (el) el.addEventListener("click", function (e) {
+    const skipBtn = e.target.closest("[data-skip]");
+    if (skipBtn) { markCardSkipped(skipBtn); return; }
     const btn = e.target.closest("[data-dish]");
     if (btn) chooseDish(btn.getAttribute("data-dish"));
   });
@@ -2192,7 +2215,7 @@ async function saveProfile() {
     mood: p.mood || "平静",
     headcount: p.headcount != null ? p.headcount : 1,
     diningCompanions: Array.isArray(p.diningCompanions) ? p.diningCompanions : [],
-    portionSize: p.portionSize || "medium",
+    portionSize: (p.portionSize && p.portionSize !== "medium") ? String(p.portionSize).slice(0, 5) : "中",
     age: p.age != null ? p.age : null,
     gender: p.gender != null ? p.gender : null,
     meal_period: p.meal_period || null
@@ -2262,6 +2285,77 @@ function renderProfile() {
 }
 
 // ===== V3 对话式推荐（POST /api/chat/recommend；失败/超时自动回退本地规则 3+1） =====
+// M4-b：最近对话只保存在内存（不落库、不写 localStorage）；最多 6 条（3 轮）
+const CHAT_TURNS_MAX = 6;
+let chatTurns = [];
+// M4-d：上一轮推荐上下文（用于反馈与“为什么/辣不辣/多少钱”追问）
+let lastRecContext = null;
+
+function pushChatTurn(role, content) {
+  const text = String(content || "").trim();
+  if (!text) return;
+  chatTurns.push({ role: role, content: text.slice(0, 300) });
+  if (chatTurns.length > CHAT_TURNS_MAX) chatTurns = chatTurns.slice(-CHAT_TURNS_MAX);
+}
+
+function setLastRecContext(r) {
+  if (!r || !r.dish) return;
+  const top = Array.isArray(r.top) ? r.top : [];
+  const names = recommendationNames(r);
+  const first = top[0] || {};
+  lastRecContext = {
+    dish_name: r.dish.name,
+    reason: first.reason || r.reason || "",
+    hits: (r.debug && r.debug.hits) || first.hits || [],
+    top: names,
+    names: names,
+    source: r.source === "llm" ? "llm" : "rule"
+  };
+}
+
+async function recordFeedback(action, dishName, source) {
+  try {
+    await ApiStore._request("/api/chat/feedback", {
+      method: "POST",
+      body: JSON.stringify({ action: action, dish_name: dishName || null, source: source || null })
+    }, 8000);
+    return true;
+  } catch (e) {
+    console.warn("反馈记录失败（忽略）：", e && e.message);
+    return false;
+  }
+}
+
+function markCardSkipped(btn) {
+  const name = btn.getAttribute("data-skip") || "";
+  const card = btn.closest ? btn.closest(".rec-card") : null;
+  if (card) card.classList.add("skipped");
+  btn.disabled = true;
+  btn.textContent = "已跳过";
+  if (name) recordFeedback("skip", name, lastRecContext && lastRecContext.source);
+}
+
+function intentNoteText(intent) {
+  if (!intent) return "";
+  const applied = Array.isArray(intent.applied) ? intent.applied : [];
+  const relaxed = Array.isArray(intent.relaxed) ? intent.relaxed : [];
+  if (!applied.length && !relaxed.length) return "";
+  let text = applied.length ? ("已按你说的临时筛选：" + applied.join("、") + "（不修改长期偏好）") : "";
+  if (relaxed.length) text += (text ? "；" : "") + "条件有点严格，已放宽：" + relaxed.join("、");
+  return text;
+}
+
+function appendIntentNote(intent) {
+  const text = intentNoteText(intent);
+  const log = document.getElementById("chatLog");
+  if (!text || !log || typeof document.createElement !== "function") return;
+  const div = document.createElement("div");
+  div.className = "chat-intent-note";
+  div.textContent = "💡 " + text;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
 function appendChat(role, text, badgeText) {
   const log = document.getElementById("chatLog");
   if (!log || typeof document.createElement !== "function") return null;
@@ -2294,20 +2388,37 @@ function appendChatCards(top, explore) {
   const label = document.createElement("span");
   const total = (top || []).length + (explore ? 1 : 0);
   label.textContent = "推荐已生成（共 " + total + " 道）";
+  const controls = document.createElement("span");
+  controls.style.display = "inline-flex";
+  controls.style.gap = "6px";
+  const another = document.createElement("button");
+  another.type = "button";
+  another.className = "btn ghost small chat-rec-another";
+  another.textContent = "换一批";
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "btn ghost small chat-rec-toggle";
   toggle.textContent = "收起推荐 ▲";
+  controls.appendChild(another);
+  controls.appendChild(toggle);
   bar.appendChild(label);
-  bar.appendChild(toggle);
+  bar.appendChild(controls);
   const wrap = document.createElement("div");
   wrap.className = "chat-cards";
   let html = (top || []).map(function (e, i) { return recCardHtml(e, i, false); }).join("");
   if (explore) html += recCardHtml(explore, 0, true);
   wrap.innerHTML = html;
   wrap.addEventListener("click", function (e) {
+    const skipBtn = e.target.closest("[data-skip]");
+    if (skipBtn) { markCardSkipped(skipBtn); return; }
     const btn = e.target.closest("[data-dish]");
     if (btn) chooseDish(btn.getAttribute("data-dish"));
+  });
+  another.addEventListener("click", function () {
+    const sb = document.getElementById("chatSend");
+    if (sb && sb.disabled) return;
+    if (lastRecContext) recordFeedback("another", lastRecContext.dish_name, lastRecContext.source);
+    sendChat("换一批");
   });
   let collapsed = false;
   toggle.addEventListener("click", function () {
@@ -2322,25 +2433,29 @@ function appendChatCards(top, explore) {
   log.scrollTop = log.scrollHeight;
 }
 
-async function sendChat() {
+async function sendChat(presetText) {
   const input = document.getElementById("chatInput");
   const sendBtn = document.getElementById("chatSend");
-  // 发送中禁止再次触发（Enter / 场景词 / 截图确认共用此入口），避免并发重复请求
+  // 发送中禁止再次触发（Enter / 场景词 / 截图确认 / 换一批共用此入口），避免并发重复请求
   if (sendBtn && sendBtn.disabled) return;
-  const text = ((input && input.value) || "").trim();
+  const isPreset = typeof presetText === "string";
+  const text = isPreset ? presetText.trim() : (((input && input.value) || "").trim());
   if (!text) return;
   const recentBefore = loadRecentShown();
+  const priorTurns = chatTurns.slice(-CHAT_TURNS_MAX);
   appendChat("user", text);
-  if (input) input.value = "";
+  if (input && !isPreset) input.value = "";
   if (sendBtn) sendBtn.disabled = true;
   const pending = appendChat("ai", "正在为你挑菜…");
   let r = null;
   let degraded = false;
   try {
+    const opts = { history: state.history, recentShown: recentBefore, conversation: priorTurns };
+    if (lastRecContext) opts.lastRecommendation = lastRecContext;
     r = await ApiStore._request("/api/chat/recommend", {
       method: "POST",
-      body: JSON.stringify({ message: text, opts: { history: state.history, recentShown: recentBefore } })
-    }, 45000);
+      body: JSON.stringify({ message: text, opts: opts })
+    }, 125000);
     apiOnline = true;
     if (!r || typeof r !== "object" || !("source" in r)) throw new Error("对话接口返回结构不符合契约");
   } catch (e) {
@@ -2359,9 +2474,21 @@ async function sendChat() {
   if (pending && pending.parentNode) pending.parentNode.removeChild(pending);
 
   if (!r || !r.dish) {
-    appendChat("ai", (r && (r.reply || r.reason)) || "菜单里没有可推荐的菜，先添加几道菜吧。");
+    let text2 = (r && (r.reply || r.reason)) || "菜单里没有可推荐的菜，先添加几道菜吧。";
+    let badge2 = "";
+    if (r && r.strategy === "explain") {
+      badge2 = r.source === "llm" ? ("模型解释" + (r.model ? " · " + r.model : "")) : "规则解释";
+    } else if (r && r.source === "llm") {
+      badge2 = "模型推荐" + (r.model ? " · " + r.model : "");
+    } else if (r && r.source === "rule") {
+      badge2 = degraded ? "规则推荐（本地降级）" : "规则推荐（模型暂不可用，已降级）";
+    }
+    appendChat("ai", text2, badge2);
+    pushChatTurn("user", text);
+    pushChatTurn("assistant", text2);
     return;
   }
+  if (r.intent) appendIntentNote(r.intent);
   let top = Array.isArray(r.top) ? r.top : [];
   if (!top.length) top = [{ dish: r.dish, reason: r.reason, score: r.debug && r.debug.score, hits: (r.debug && r.debug.hits) || [] }];
   const explore = r.explore || null;
@@ -2371,13 +2498,17 @@ async function sendChat() {
   else if (r.source === "rule") badge = degraded ? "规则推荐（本地降级）" : "规则推荐（模型暂不可用，已降级）";
   if (degraded && replyText.indexOf("已降级") < 0) replyText = "对话服务暂时不可用，已降级为本地规则推荐：" + replyText;
   appendChat("ai", replyText, badge);
+  setLastRecContext(r);
   appendChatCards(top, explore);
   const insufficient = recommendationInsufficientInfo(r, recentBefore, r.debug && r.debug.pool_size);
   rememberShown(recommendationNames(r));
   if (insufficient.insufficient) appendChat("ai", insufficientHint(insufficient));
+  const namesNow = recommendationNames(r);
+  pushChatTurn("user", text);
+  pushChatTurn("assistant", replyText + (namesNow.length ? "（推荐了：" + namesNow.join("、") + "）" : ""));
 }
 
-document.getElementById("chatSend").addEventListener("click", sendChat);
+document.getElementById("chatSend").addEventListener("click", function () { sendChat(); });
 document.getElementById("chatInput").addEventListener("keydown", function (e) {
   if (e.key === "Enter") sendChat();
 });
@@ -2599,6 +2730,8 @@ async function loadSettings() {
     document.getElementById("setProvider").value = s.provider || "deepseek";
     document.getElementById("setBaseUrl").value = s.base_url || "";
     document.getElementById("setModel").value = s.model || "";
+    const vProvEl = document.getElementById("setVisionProvider");
+    if (vProvEl) vProvEl.value = s.vision_provider || "";
     document.getElementById("setVisionModel").value = s.vision_model || "";
     document.getElementById("setVisionBaseUrl").value = s.vision_base_url || "";
     const keyEl = document.getElementById("setApiKey");
@@ -2620,6 +2753,7 @@ function collectSettingsPayload() {
     provider: document.getElementById("setProvider").value,
     base_url: (document.getElementById("setBaseUrl").value || "").trim(),
     model: (document.getElementById("setModel").value || "").trim(),
+    vision_provider: (document.getElementById("setVisionProvider").value || ""),
     vision_model: (document.getElementById("setVisionModel").value || "").trim(),
     vision_base_url: (document.getElementById("setVisionBaseUrl").value || "").trim()
   };
@@ -2648,9 +2782,10 @@ async function saveSettings() {
 }
 
 async function testSettings() {
-  setSettingsMsg("正在测试连接（最多 10 秒）…");
+  const prov = (document.getElementById("setProvider").value || "").toLowerCase();
+  setSettingsMsg(prov === "ollama" ? "正在测试本地模型连接（首次加载模型可能较慢，最多 90 秒）…" : "正在测试连接（最多 10 秒）…");
   try {
-    const r = await ApiStore._request("/api/settings/llm/test", { method: "POST", body: JSON.stringify(collectSettingsPayload()) }, 15000);
+    const r = await ApiStore._request("/api/settings/llm/test", { method: "POST", body: JSON.stringify(collectSettingsPayload()) }, 100000);
     setSettingsMsg((r && r.ok ? "✓ " : "✗ ") + ((r && r.detail) || ""), r && r.ok ? "ok" : "err");
     loadUsage();
   } catch (e) {
@@ -2737,6 +2872,18 @@ document.getElementById("setProvider").addEventListener("change", function (e) {
     document.getElementById("setModel").value = p.model;
   }
 });
+const visionProviderEl = document.getElementById("setVisionProvider");
+if (visionProviderEl) visionProviderEl.addEventListener("change", function (e) {
+  const p = SET_PRESETS[e.target.value];
+  const baseEl = document.getElementById("setVisionBaseUrl");
+  if (p && e.target.value !== "custom" && baseEl && !baseEl.value.trim()) {
+    baseEl.value = p.base_url;
+  }
+  if (e.target.value === "ollama") {
+    const modelEl = document.getElementById("setVisionModel");
+    if (modelEl) modelEl.placeholder = "本地视觉模型，如 qwen2.5vl:3b";
+  }
+});
 document.getElementById("recommendBtn2").addEventListener("click", onRecommend);
 
 // ===== V3.0 M3-d：账户操作（登录 / 注册 / 退出；token 只放 localStorage，不外显） =====
@@ -2762,6 +2909,8 @@ function clearChatForIdentitySwitch() {
   if (log && typeof log === "object") log.innerHTML = "";
   const welcome = document.getElementById("chatWelcome");
   if (welcome && welcome.hidden !== undefined) welcome.hidden = false;
+  chatTurns = [];
+  lastRecContext = null;
 }
 
 async function reloadStateForIdentity() {
