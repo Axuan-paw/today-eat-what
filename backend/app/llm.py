@@ -345,9 +345,10 @@ def _governed_call(
                     headers["Authorization"] = f"Bearer {use_key}"
                 resp_data, _post_latency = _post_json(url, payload, headers, timeout)
                 pt, ct = _extract_usage(resp_data)
+                # 先记 tokens 再解析：即使后续 JSON 解析失败，日志也能反映真实消耗与成本
+                prompt_tokens, completion_tokens = pt, ct
                 content = _extract_content(resp_data)
                 parsed = _parse_json_content(content) if expect_json else content
-                prompt_tokens, completion_tokens = pt, ct
                 content_result, data_result = content, parsed
                 break
             except LLMError as exc:

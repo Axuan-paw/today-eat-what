@@ -1582,7 +1582,7 @@ async function sendChat() {
     r = await ApiStore._request("/api/chat/recommend", {
       method: "POST",
       body: JSON.stringify({ message: text, opts: { history: state.history } })
-    }, 25000);
+    }, 45000);
     apiOnline = true;
     if (!r || typeof r !== "object" || !("source" in r)) throw new Error("对话接口返回结构不符合契约");
   } catch (e) {

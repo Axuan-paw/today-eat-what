@@ -71,6 +71,7 @@ def login(body: LoginIn, request: Request):
     username = body.username.strip()
     client_host = request.client.host if request.client else "unknown"
     limit_key = f"{client_host}|{username.lower()}"
+    auth.maybe_cleanup_login_failures()
     if not auth.check_login_allowed(limit_key):
         raise HTTPException(status_code=429, detail="登录尝试过多，请稍后再试")
     with db.cursor(commit=True) as cur:

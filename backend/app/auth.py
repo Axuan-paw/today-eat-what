@@ -91,6 +91,20 @@ def clear_expired_login_failures(now: float | None = None) -> None:
                 del _login_failures[key]
 
 
+def maybe_cleanup_login_failures(threshold: int = 200) -> None:
+    """登录失败计数表超过阈值时清理过期 key，避免随机用户名攻击导致内存无限增长。"""
+    with _login_lock:
+        if len(_login_failures) <= threshold:
+            return
+        now = time.monotonic()
+        for key in list(_login_failures.keys()):
+            kept = [t for t in _login_failures[key] if now - t < LOGIN_WINDOW_SECONDS]
+            if kept:
+                _login_failures[key] = kept
+            else:
+                del _login_failures[key]
+
+
 def check_login_allowed(key: str) -> bool:
     """返回当前是否还允许尝试登录（失败次数未达上限）。"""
     now = time.monotonic()
