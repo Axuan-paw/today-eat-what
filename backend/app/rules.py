@@ -17,11 +17,16 @@ import random
 EXPLORE_RATE_DEFAULT = 0.15
 MEAL_PERIOD_BONUS = 15
 # V3 推荐分级（2026-12-31）：不再用拍脑袋的固定 40 分，而是按「当前画像理论满分」折算百分比：
-#   优秀 >= 85%，标准 >= 75%，合格 >= 60%；优先从优秀池随机，不足依次降级到标准/合格。
+#   优秀 >= 85%，标准 >= 75%，合格 >= 60%；档内随机、档间按优秀→标准→合格 轮转，
+#   有优秀时必有优秀进主推，且尽量三档各 1 道，避免先把优秀推完再推标准。
 #   若没有任何菜达到 60%（偏好互相打架/菜品不匹配），退回最高分同分档随机，保证不空推荐。
 GRADE_EXCELLENT_PCT = 85
 GRADE_STANDARD_PCT = 75
 GRADE_PASS_PCT = 60
+# 待补全菜（tags_complete=0）的默认保底分：按当前画像理论满分的 65% 估算（合格线 60% 与标准线 75% 之间），
+# 避免简略添加的自建菜因缺标签拿不到目标/口味/心情分而永远进不了合格池；只作保底，真实命中分更高时不覆盖。
+INCOMPLETE_DEFAULT_PCT = 65
+INCOMPLETE_DEFAULT_HIT = "标签待补全，按默认中等匹配暂估"
 TIER_RANK = {"excellent": 0, "standard": 1, "pass": 2, "fallback": 3}
 # 前端 / 对话接口防重复：最近展示过的菜名列表由调用方通过 opts.recentShown 传入（最多保留约 3 批）
 
@@ -49,63 +54,68 @@ def score_dish(dish: dict, profile: dict, avoid: dict) -> dict:
         score += 20
         hits.append("符合你偏好的" + cuisine + "口味")
 
-    goals = profile.get("goals") or []
-    calories = dish.get("calories")
-    dish_tags = dish.get("tags") or []
+    # 简略添加的待补全菜（tags_complete=0）：只有菜系/价格等真实字段能参与打分；
+    # 热量/辣度/轻重/标签都还没补全，不按默认 0 或空值误判「不辣/清淡」，统一在 qualified_scored 给保底分
+    incomplete = dish.get("tags_complete") == 0
 
-    # 减脂：热量 ≤400，且排除油炸/重口/heavy —— 避免把薯条、羊肉串、麻辣豆干
-    # 说成「热量较低，适合减脂」；理由里带具体千卡，方便自查
-    if (
-        "减脂" in goals
-        and calories is not None
-        and calories <= 400
-        and "油炸" not in dish_tags
-        and "重口" not in dish_tags
-        and dish.get("heaviness") != "heavy"
-    ):
-        score += 25
-        hits.append(f"热量约{int(calories)}kcal且非油炸，适合减脂")
+    if not incomplete:
+        goals = profile.get("goals") or []
+        calories = dish.get("calories")
+        dish_tags = dish.get("tags") or []
 
-    mood = profile.get("mood")
-    if mood and dish.get("suitableMood") and mood in dish["suitableMood"]:
-        score += 15
-        hits.append("适合你现在" + mood + "的状态")
+        # 减脂：热量 ≤400，且排除油炸/重口/heavy —— 避免把薯条、羊肉串、麻辣豆干
+        # 说成「热量较低，适合减脂」；理由里带具体千卡，方便自查
+        if (
+            "减脂" in goals
+            and calories is not None
+            and calories <= 400
+            and "油炸" not in dish_tags
+            and "重口" not in dish_tags
+            and dish.get("heaviness") != "heavy"
+        ):
+            score += 25
+            hits.append(f"热量约{int(calories)}kcal且非油炸，适合减脂")
 
-    taste = profile.get("taste") or []
-    if taste:
-        spicy = dish.get("spicy")
-        if "辣" in taste and spicy is not None and spicy >= 3:
+        mood = profile.get("mood")
+        if mood and dish.get("suitableMood") and mood in dish["suitableMood"]:
             score += 15
-            hits.append("辣度符合你的口味")
-        elif "清淡" in taste and spicy is not None and spicy <= 1:
+            hits.append("适合你现在" + mood + "的状态")
+
+        taste = profile.get("taste") or []
+        if taste:
+            spicy = dish.get("spicy")
+            if "辣" in taste and spicy is not None and spicy >= 3:
+                score += 15
+                hits.append("辣度符合你的口味")
+            elif "清淡" in taste and spicy is not None and spicy <= 1:
+                score += 15
+                hits.append("清淡口味，符合你的偏好")
+            if "重口" in taste and dish.get("heaviness") == "heavy":
+                score += 15
+                hits.append("重口菜肴，正合你意")
+
+        # 增肌：要高蛋白、热量够，且不能是油炸/重油（炸鸡 / 炸串这类不因「增肌」加分）
+        # 只按 calories>=600 判会把披萨、扬州炒饭判成增肌，验收时被指出「弹炸鸡不合理」就是这个坑
+        # V3 优化：按 docs/32 口径补上 heaviness != heavy，避免重油川菜吃满增肌分
+        if (
+            "增肌" in goals
+            and calories is not None
+            and calories >= 600
+            and "高蛋白" in dish_tags
+            and "油炸" not in dish_tags
+            and dish.get("heaviness") != "heavy"
+        ):
+            score += 20
+            hits.append("高蛋白且热量充足，适合增肌")
+
+        # 均衡：非油炸且非重口 → +10（旧规则里「均衡」没有任何对应项，等于白选）
+        if "均衡" in goals and "油炸" not in dish_tags and dish.get("heaviness") != "heavy":
+            score += 10
+            hits.append("清淡不油腻，营养更均衡")
+
+        if "控糖" in goals and dish.get("heaviness") == "light":
             score += 15
-            hits.append("清淡口味，符合你的偏好")
-        if "重口" in taste and dish.get("heaviness") == "heavy":
-            score += 15
-            hits.append("重口菜肴，正合你意")
-
-    # 增肌：要高蛋白、热量够，且不能是油炸/重油（炸鸡 / 炸串这类不因「增肌」加分）
-    # 只按 calories>=600 判会把披萨、扬州炒饭判成增肌，验收时被指出「弹炸鸡不合理」就是这个坑
-    # V3 优化：按 docs/32 口径补上 heaviness != heavy，避免重油川菜吃满增肌分
-    if (
-        "增肌" in goals
-        and calories is not None
-        and calories >= 600
-        and "高蛋白" in dish_tags
-        and "油炸" not in dish_tags
-        and dish.get("heaviness") != "heavy"
-    ):
-        score += 20
-        hits.append("高蛋白且热量充足，适合增肌")
-
-    # 均衡：非油炸且非重口 → +10（旧规则里「均衡」没有任何对应项，等于白选）
-    if "均衡" in goals and "油炸" not in dish_tags and dish.get("heaviness") != "heavy":
-        score += 10
-        hits.append("清淡不油腻，营养更均衡")
-
-    if "控糖" in goals and dish.get("heaviness") == "light":
-        score += 15
-        hits.append("清淡少油，适合控糖")
+            hits.append("清淡少油，适合控糖")
 
     budget = profile.get("budget")
     price = dish.get("price")
@@ -115,7 +125,7 @@ def score_dish(dish: dict, profile: dict, avoid: dict) -> dict:
 
     # 【决策 7】用餐时段匹配
     meal_period = profile.get("meal_period")
-    if meal_period and meal_period in (dish.get("meal_tags") or []):
+    if not incomplete and meal_period and meal_period in (dish.get("meal_tags") or []):
         score += MEAL_PERIOD_BONUS
         hits.append("这个时段吃正合适")
 
@@ -182,55 +192,87 @@ def grade_of_score(score: int, max_score: int) -> str | None:
 def qualified_scored(scored: list[dict], profile: dict | None = None) -> list[dict]:
     """返回分级后的候选池（排除硬忌口 rejected）。
 
-    有合格菜时返回 优秀+标准+合格 三档全部（tier/tierRank 标记档位，供上层按档优先随机）；
+    待补全菜（dish.tags_complete=0）先按 INCOMPLETE_DEFAULT_PCT 给默认保底分（只升不降），
+    并在 hits 标注暂估原因；再按分数分级。
+    有合格菜时返回 优秀+标准+合格 三档全部（tier/tierRank 标记档位，供上层按档均衡抽取）；
     若没有任何菜达到合格线（或无偏好全 0 分），退回最高分同分档 fallback，避免空推荐。
     """
     valid = [s for s in scored if not s.get("rejected")]
     if not valid:
         return []
     max_score = profile_max_score(profile or {})
-    eligible: list[dict] = []
+    default_floor = int(max_score * INCOMPLETE_DEFAULT_PCT / 100 + 0.5) if max_score > 0 else 0
+    adjusted: list[dict] = []
     for s in valid:
+        dish = s.get("dish") or {}
+        if default_floor > 0 and dish.get("tags_complete") == 0 and s["score"] < default_floor:
+            hits = list(s.get("hits") or [])
+            if INCOMPLETE_DEFAULT_HIT not in hits:
+                hits.insert(0, INCOMPLETE_DEFAULT_HIT)
+            adjusted.append({**s, "score": default_floor, "hits": hits, "incompleteDefault": True})
+        else:
+            adjusted.append(s)
+    eligible: list[dict] = []
+    for s in adjusted:
         tier = grade_of_score(s["score"], max_score)
         if tier and tier != "fallback":
             eligible.append({**s, "tier": tier, "tierRank": TIER_RANK[tier]})
     if eligible:
         return eligible
-    best = max(s["score"] for s in valid)
+    best = max(s["score"] for s in adjusted)
     return [
         {**s, "tier": "fallback", "tierRank": TIER_RANK["fallback"]}
-        for s in valid
+        for s in adjusted
         if s["score"] == best
     ]
 
 
-def _tiered_order(items: list[dict], history: list[str]) -> list[dict]:
-    """按档位优先、档内随机；同档内没吃过的优先于吃过的。"""
+def _tier_group(items: list[dict], history: list[str]) -> list[dict]:
+    """同一档位内：先随机打乱，再让没吃过的排前面（保持档内随机 + 历史优先避开）。"""
+    group = items[:]
+    random.shuffle(group)
+    fresh = [s for s in group if s["dish"].get("name") not in history]
+    eaten = [s for s in group if s["dish"].get("name") in history]
+    return fresh + eaten
+
+
+def _balanced_tier_order(eligible: list[dict], history: list[str], recent_shown: list[str]) -> list[dict]:
+    """分档均衡排序：档内随机（未展示/没吃过的优先），档间按 优秀→标准→合格 轮转。
+
+    例：三档都有菜时排成 优1、标1、合1、优2、标2、合2…；
+    这样 3 道主推会自然变成 1 优 + 1 标 + 1 合，而不是先把优秀抽完再抽标准；
+    某一档没有菜或不足时，其余档自动补齐。最近展示过的菜在各档内排到后面，
+    只有该档没新菜时才轮到它。
+    """
+    recent = set(recent_shown or [])
     groups: dict[int, list[dict]] = {}
-    for s in items:
+    for s in eligible:
         groups.setdefault(s.get("tierRank", TIER_RANK["fallback"]), []).append(s)
-    ordered: list[dict] = []
+
+    queues: list[list[dict]] = []
     for rank in sorted(groups):
-        group = groups[rank][:]
-        random.shuffle(group)
-        fresh = [s for s in group if s["dish"].get("name") not in history]
-        eaten = [s for s in group if s["dish"].get("name") in history]
-        ordered.extend(fresh + eaten)
+        items = groups[rank]
+        unseen = [s for s in items if s["dish"].get("name") not in recent]
+        seen = [s for s in items if s["dish"].get("name") in recent]
+        queues.append(_tier_group(unseen, history) + _tier_group(seen, history))
+
+    ordered: list[dict] = []
+    pos = 0
+    while True:
+        added = False
+        for q in queues:
+            if pos < len(q):
+                ordered.append(q[pos])
+                added = True
+        if not added:
+            break
+        pos += 1
     return ordered
 
 
 def _ordered_with_recent(eligible: list[dict], history: list[str], recent_shown: list[str]) -> list[dict]:
-    """最近展示过的菜尽量排到后面：有未展示菜时先用新的，不足时再允许重复。"""
-    recent = set(recent_shown or [])
-    unseen = [s for s in eligible if s["dish"].get("name") not in recent]
-    if unseen:
-        ordered = _tiered_order(unseen, history)
-        seen_names = {s["dish"].get("name") for s in ordered}
-        rest = [s for s in eligible if s["dish"].get("name") not in seen_names]
-        if rest:
-            ordered.extend(_tiered_order(rest, history))
-        return ordered
-    return _tiered_order(eligible, history)
+    """保留旧函数名：返回分档均衡排序后的候选顺序（各档内尽量避开最近展示与吃过的）。"""
+    return _balanced_tier_order(eligible, history, recent_shown)
 
 
 def candidate_scored(
@@ -295,8 +337,9 @@ def recommend(profile: dict, dishes: list[dict], opts: dict | None = None) -> di
     scored = [{"dish": d, **score_dish(d, profile, avoid)} for d in pool]
 
     # 2.1 【V3 推荐分级 · 2026-12-31】按当前画像理论满分的 85%/75%/60% 分优秀/标准/合格；
-    #     优先从优秀池随机抽，优秀不够再依次降级到标准/合格；最近展示过的菜尽量避开，
-    #     未展示菜不足时允许重复（前端按 pool_size 提示「菜品不足」）。
+    #     档内随机，档间按 优秀→标准→合格 轮转（有优秀时 3 道主推必含优秀，且尽量三档各 1 道；
+    #     某档不足由其它档补齐），最近展示过的菜在各档内尽量避开，未展示菜不足时允许重复
+    #     （前端按 pool_size 提示「菜品不足」）。
     eligible = qualified_scored(scored, profile)
     ordered = _ordered_with_recent(eligible, history, recent_shown)
     fresh_ordered = [s for s in ordered if s["dish"].get("name") not in history]
@@ -318,7 +361,8 @@ def recommend(profile: dict, dishes: list[dict], opts: dict | None = None) -> di
             "tier": s.get("tier"),
         }
 
-    # top[0] 就是本次旧字段 dish；按档位优先取满 3 张，档内随机、不按分数排序
+    # top[0] 就是本次旧字段 dish；按均衡顺序取满 3 张：三档都有菜时为 优/标/合 各 1 道，
+    # 档内随机、不按分数排序；某档不足时由下一轮轮转补齐。
     top_sel = [chosen]
     top_names = {chosen["dish"].get("name")}
     for s in ordered:

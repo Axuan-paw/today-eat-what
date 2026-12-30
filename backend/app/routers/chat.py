@@ -187,6 +187,22 @@ def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int
                 }
                 break
 
+    # 模型不按档位约束选（没选出优秀档）时兜底：用候选里第一道优秀替换 top 最后一条，
+    # 保证「有优秀候选时主推必含优秀」；理由用规则命中生成，不编造菜品信息。
+    if top_entries and not any(e.get("tier") == "excellent" for e in top_entries):
+        used_ids = {e["dish"].get("id") for e in top_entries}
+        for did, dish in cand_map.items():
+            meta = score_map.get(did) or {}
+            if meta.get("tier") == "excellent" and did not in used_ids:
+                top_entries[-1] = {
+                    "dish": dish,
+                    "reason": rules.build_reason(meta.get("hits") or [], "exploit"),
+                    "score": meta.get("score", 0),
+                    "hits": meta.get("hits") or [],
+                    "tier": "excellent",
+                }
+                break
+
     reply = data.get("reply")
     reply = reply.strip() if isinstance(reply, str) else ""
     if not reply:
@@ -369,7 +385,8 @@ def chat_recommend(req: ChatIn):
         base["intent"] = intent_info
         return base
 
-    candidates = [{"id": s["dish"]["id"], "dish": s["dish"]} for s in top_scored]
+    # 候选顺序按 优秀→标准→合格 轮转（档内随机），并把档位传给 prompt 供模型均衡挑选
+    candidates = [{"id": s["dish"]["id"], "dish": s["dish"], "tier": s.get("tier")} for s in top_scored]
     cand_map = {s["dish"]["id"]: s["dish"] for s in top_scored}
     score_map = {s["dish"]["id"]: {"score": s["score"], "hits": s["hits"], "tier": s.get("tier")} for s in top_scored}
     conversation = _sanitize_conversation(opts.get("conversation"))

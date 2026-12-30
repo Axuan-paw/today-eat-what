@@ -1214,58 +1214,64 @@ function scoreDish(dish, profile, avoid) {
     hits.push("符合你偏好的" + dish.cuisine + "口味");
   }
 
-  // 4. 规则二：减脂目标（+25分，注意 null 比较陷阱！）
-  // V3 优化：排除油炸/重口/heavy，并把具体千卡写进理由，避免薯条也被说「热量较低」
-  const dTags = dish.tags || [];
-  if (profile.goals && profile.goals.includes("减脂") && dish.calories != null && dish.calories <= 400
-      && !dTags.includes("油炸") && !dTags.includes("重口") && dish.heaviness !== "heavy") {
-    score += 25;
-    hits.push("热量约" + dish.calories + "kcal且非油炸，适合减脂");
-  }
+  // 简略添加的待补全菜（tags_complete=0）：只有菜系/价格等真实字段参与打分，
+  // 热量/辣度/轻重/标签未补全时不按默认 0 误判「不辣/清淡」，统一由 qualifiedScored 给保底分
+  const incomplete = dish.tags_complete === 0;
 
-  // 5. 规则三：心情匹配（+15分，注意 taste 为空时不能报错）
-  if (profile.mood && dish.suitableMood && dish.suitableMood.includes(profile.mood)) {
-    score += 15;
-    hits.push("适合你现在" + profile.mood + "的状态");
-  }
-
-  // 规则四：口味匹配（+15分，权重稍低，因为口味比较主观）
-  // 注意：profile.taste 可能是空数组，必须判空，否则 .includes 会报错
-  if (profile.taste && profile.taste.length > 0) {
-    // 1. 喜欢“辣”，且辣度 >= 3
-    if (profile.taste.includes("辣") && dish.spicy != null && dish.spicy >= 3) {
-      score += 15;
-      hits.push("辣度符合你的口味");
+  if (!incomplete) {
+    // 4. 规则二：减脂目标（+25分，注意 null 比较陷阱！）
+    // V3 优化：排除油炸/重口/heavy，并把具体千卡写进理由，避免薯条也被说「热量较低」
+    const dTags = dish.tags || [];
+    if (profile.goals && profile.goals.includes("减脂") && dish.calories != null && dish.calories <= 400
+        && !dTags.includes("油炸") && !dTags.includes("重口") && dish.heaviness !== "heavy") {
+      score += 25;
+      hits.push("热量约" + dish.calories + "kcal且非油炸，适合减脂");
     }
-    // 2. 喜欢“清淡”，且辣度 <= 1
-    else if (profile.taste.includes("清淡") && dish.spicy != null && dish.spicy <= 1) {
+
+    // 5. 规则三：心情匹配（+15分，注意 taste 为空时不能报错）
+    if (profile.mood && dish.suitableMood && dish.suitableMood.includes(profile.mood)) {
       score += 15;
-      hits.push("清淡口味，符合你的偏好");
+      hits.push("适合你现在" + profile.mood + "的状态");
     }
-    // 3. 喜欢“重口”，且 heaviness 是 heavy
-    if (profile.taste.includes("重口") && dish.heaviness === "heavy") {
+
+    // 规则四：口味匹配（+15分，权重稍低，因为口味比较主观）
+    // 注意：profile.taste 可能是空数组，必须判空，否则 .includes 会报错
+    if (profile.taste && profile.taste.length > 0) {
+      // 1. 喜欢“辣”，且辣度 >= 3
+      if (profile.taste.includes("辣") && dish.spicy != null && dish.spicy >= 3) {
+        score += 15;
+        hits.push("辣度符合你的口味");
+      }
+      // 2. 喜欢“清淡”，且辣度 <= 1
+      else if (profile.taste.includes("清淡") && dish.spicy != null && dish.spicy <= 1) {
+        score += 15;
+        hits.push("清淡口味，符合你的偏好");
+      }
+      // 3. 喜欢“重口”，且 heaviness 是 heavy
+      if (profile.taste.includes("重口") && dish.heaviness === "heavy") {
+        score += 15;
+        hits.push("重口菜肴，正合你意");
+      }
+    }
+
+    // 规则五：增肌目标（+20分）—— 要高蛋白、热量够、非油炸、且非重油（与后端 rules.py 同口径）
+    if (profile.goals && profile.goals.includes("增肌") && dish.calories != null && dish.calories >= 600
+        && dTags.includes("高蛋白") && !dTags.includes("油炸") && dish.heaviness !== "heavy") {
+      score += 20;
+      hits.push("高蛋白且热量充足，适合增肌");
+    }
+
+    // 规则五点五：均衡目标（+10分）—— 非油炸且非重口（旧版「均衡」没有任何规则）
+    if (profile.goals && profile.goals.includes("均衡") && !dTags.includes("油炸") && dish.heaviness !== "heavy") {
+      score += 10;
+      hits.push("清淡不油腻，营养更均衡");
+    }
+
+    // 规则六：控糖目标（+15分，以“清淡少油”作为简易替代指标）
+    if (profile.goals && profile.goals.includes("控糖") && dish.heaviness === "light") {
       score += 15;
-      hits.push("重口菜肴，正合你意");
+      hits.push("清淡少油，适合控糖");
     }
-  }
-
-  // 规则五：增肌目标（+20分）—— 要高蛋白、热量够、非油炸、且非重油（与后端 rules.py 同口径）
-  if (profile.goals && profile.goals.includes("增肌") && dish.calories != null && dish.calories >= 600
-      && dTags.includes("高蛋白") && !dTags.includes("油炸") && dish.heaviness !== "heavy") {
-    score += 20;
-    hits.push("高蛋白且热量充足，适合增肌");
-  }
-
-  // 规则五点五：均衡目标（+10分）—— 非油炸且非重口（旧版「均衡」没有任何规则）
-  if (profile.goals && profile.goals.includes("均衡") && !dTags.includes("油炸") && dish.heaviness !== "heavy") {
-    score += 10;
-    hits.push("清淡不油腻，营养更均衡");
-  }
-
-  // 规则六：控糖目标（+15分，以“清淡少油”作为简易替代指标）
-  if (profile.goals && profile.goals.includes("控糖") && dish.heaviness === "light") {
-    score += 15;
-    hits.push("清淡少油，适合控糖");
   }
 
   // 规则七：价格实惠（+15分，预算的80%以内）
@@ -1275,7 +1281,7 @@ function scoreDish(dish, profile, avoid) {
   }
 
   // 规则九：用餐时段匹配（决策 7，与后端 rules.py 同口径）：本餐时段命中菜的 meal 标签 → +15
-  if (profile.meal_period && dish.meal_tags && dish.meal_tags.indexOf(profile.meal_period) >= 0) {
+  if (!incomplete && profile.meal_period && dish.meal_tags && dish.meal_tags.indexOf(profile.meal_period) >= 0) {
     score += 15;
     hits.push("这个时段吃正合适");
   }
@@ -1299,10 +1305,13 @@ function buildReason(hits, strategy) {
 }
 
 // ===== V3 推荐分级：按当前画像理论满分的 85%/75%/60% 分优秀/标准/合格 =====
-// 档内随机、按档位优先；最近展示过的菜尽量避开，菜品太少时允许重复并由 UI 提示
+// 档内随机、档间轮转；最近展示过的菜尽量避开，菜品太少时允许重复并由 UI 提示
 const GRADE_EXCELLENT_PCT = 85;
 const GRADE_STANDARD_PCT = 75;
 const GRADE_PASS_PCT = 60;
+// 待补全菜（tags_complete=0）默认保底分：理论满分的 65%（合格线与标准线之间），只升不降
+const INCOMPLETE_DEFAULT_PCT = 65;
+const INCOMPLETE_DEFAULT_HIT = "标签待补全，按默认中等匹配暂估";
 const TIER_RANK = { excellent: 0, standard: 1, pass: 2, fallback: 3 };
 const TIER_LABEL = { excellent: "优秀", standard: "标准", pass: "合格", fallback: "兜底" };
 const RECENT_SHOWN_KEY = "today-eat-what:recent-shown";
@@ -1350,46 +1359,64 @@ function qualifiedScored(scored, profile) {
   const valid = (scored || []).filter(function (s) { return !s.rejected; });
   if (!valid.length) return [];
   const maxScore = profileMaxScore(profile);
+  const floor = maxScore > 0 ? Math.round(maxScore * INCOMPLETE_DEFAULT_PCT / 100) : 0;
+  const adjusted = valid.map(function (s) {
+    const dish = s.dish || {};
+    if (floor > 0 && dish.tags_complete === 0 && s.score < floor) {
+      const hits = (s.hits || []).slice();
+      if (hits.indexOf(INCOMPLETE_DEFAULT_HIT) < 0) hits.unshift(INCOMPLETE_DEFAULT_HIT);
+      return Object.assign({}, s, { score: floor, hits: hits, incompleteDefault: true });
+    }
+    return s;
+  });
   const eligible = [];
-  valid.forEach(function (s) {
+  adjusted.forEach(function (s) {
     const tier = gradeOfScore(s.score, maxScore);
     if (tier && tier !== "fallback") eligible.push(Object.assign({}, s, { tier: tier, tierRank: TIER_RANK[tier] }));
   });
   if (eligible.length) return eligible;
-  const best = Math.max.apply(null, valid.map(function (s) { return s.score; }));
-  return valid.filter(function (s) { return s.score === best; }).map(function (s) {
+  const best = Math.max.apply(null, adjusted.map(function (s) { return s.score; }));
+  return adjusted.filter(function (s) { return s.score === best; }).map(function (s) {
     return Object.assign({}, s, { tier: "fallback", tierRank: TIER_RANK.fallback });
   });
 }
 
-function tieredOrder(items, history) {
+// 同档内：先随机打乱，再让没吃过的排前面
+function tierGroup(items, history) {
   const hist = history || [];
+  const group = shuffleCopy(items);
+  const fresh = group.filter(function (s) { return hist.indexOf(s.dish.name) < 0; });
+  const eaten = group.filter(function (s) { return hist.indexOf(s.dish.name) >= 0; });
+  return fresh.concat(eaten);
+}
+
+// 分档均衡排序（与后端 rules._balanced_tier_order 同款）：
+// 档内随机、未展示优先；档间按 优秀→标准→合格 轮转（三档都有时：优1、标1、合1、优2…）
+function orderedWithRecent(eligible, history, recentShown) {
+  const recent = recentShown || [];
   const byRank = {};
-  (items || []).forEach(function (s) {
+  (eligible || []).forEach(function (s) {
     const rank = s.tierRank != null ? s.tierRank : TIER_RANK.fallback;
     if (!byRank[rank]) byRank[rank] = [];
     byRank[rank].push(s);
   });
-  let out = [];
-  Object.keys(byRank).map(Number).sort(function (a, b) { return a - b; }).forEach(function (rank) {
-    const group = shuffleCopy(byRank[rank]);
-    const fresh = group.filter(function (s) { return hist.indexOf(s.dish.name) < 0; });
-    const eaten = group.filter(function (s) { return hist.indexOf(s.dish.name) >= 0; });
-    out = out.concat(fresh, eaten);
+  const queues = Object.keys(byRank).map(Number).sort(function (a, b) { return a - b; }).map(function (rank) {
+    const items = byRank[rank];
+    const unseen = items.filter(function (s) { return recent.indexOf(s.dish.name) < 0; });
+    const seen = items.filter(function (s) { return recent.indexOf(s.dish.name) >= 0; });
+    return tierGroup(unseen, history).concat(tierGroup(seen, history));
   });
-  return out;
-}
-
-function orderedWithRecent(eligible, history, recentShown) {
-  const recent = recentShown || [];
-  const unseen = eligible.filter(function (s) { return recent.indexOf(s.dish.name) < 0; });
-  if (unseen.length) {
-    const ordered = tieredOrder(unseen, history);
-    const names = ordered.map(function (s) { return s.dish.name; });
-    const rest = eligible.filter(function (s) { return names.indexOf(s.dish.name) < 0; });
-    return ordered.concat(tieredOrder(rest, history));
+  const out = [];
+  let pos = 0;
+  while (true) {
+    let added = false;
+    queues.forEach(function (q) {
+      if (pos < q.length) { out.push(q[pos]); added = true; }
+    });
+    if (!added) break;
+    pos += 1;
   }
-  return tieredOrder(eligible, history);
+  return out;
 }
 
 function loadRecentShown() {
@@ -1444,7 +1471,8 @@ function insufficientHint(info) {
   return "提示：菜品数量不足（" + n + "），已尽量展示；可在「管理」里添加更多菜品或放宽偏好。";
 }
 
-// 推荐引擎主函数（3+1：优先优秀池，不足依次降到标准/合格；档内随机，最近展示过的尽量不重复）
+// 推荐引擎主函数（3+1：档内随机、档间 优秀→标准→合格 轮转；有优秀必含优秀，三档都有时各 1 道；
+// 某档不足由其它档补齐；最近展示过的尽量不重复）
 async function recommend(profile, dishes, opts = {}) {
   const avoid = mergeAvoid(profile);
   const history = opts.history || state.history || [];

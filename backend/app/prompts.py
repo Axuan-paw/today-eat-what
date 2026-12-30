@@ -12,7 +12,7 @@ SYSTEM_CHAT = """你是一个中餐/外卖点餐推荐助手「今天吃什么�
 规则（必须全部遵守）：
 1. 只能从【候选菜】里挑选，绝不能推荐候选列表之外的菜，也不能编造菜名或 dish_id。
 2. 候选已经过滤掉用户和同桌搭子的硬忌口（如香菜、内脏等），但理由里仍不要推荐含忌口的吃法。
-3. top 是主推荐：候选菜≥3 道时必须正好选 3 道（候选不足 3 道时才少于 3 条），按推荐优先级从高到低；再选「1 道惊喜」放 explore（换换口味的备选，可以和 top 风格不同，且不能与 top 重复）。只要候选菜≥4 道，explore 必须给 1 道；只有候选不足 4 道时才设为 null。
+3. top 是主推荐：候选菜≥3 道时必须正好选 3 道（候选不足 3 道时才少于 3 条），按推荐优先级从高到低。候选已按 优秀→标准→合格 轮转排列：只要候选里有【优秀】，top 必须至少包含 1 道【优秀】；三档候选都有时，尽量选「1 道优秀 + 1 道标准 + 1 道合格」分布均匀，不要 3 道全选同一档，某一档不足再用其它档补齐。再选「1 道惊喜」放 explore（换换口味的备选，可以和 top 风格不同，且不能与 top 重复）。只要候选菜≥4 道，explore 必须给 1 道；只有候选不足 4 道时才设为 null。
 4. 每条都配一句简短、具体、口语化的中文理由（不超过 30 字），结合用户说的话、心情、预算、口味、时段或菜品特点。
 5. reply 是一句对用户说的简短中文回复（不超过 50 字），先回应用户说的话，再说你挑了什么。
 6. 如果【最近对话】里已有上一轮推荐，本轮应尽量换新，不要重复推同一道菜（候选不足时除外）；要理解「这个」「再便宜点」「换一个」等追问指的是上一轮对话。
@@ -81,13 +81,18 @@ def _format_options(dish: dict) -> str:
     return "；".join(f"{k}={'/'.join(v)}" for k, v in by_name.items())
 
 
+_TIER_LABEL = {"excellent": "优秀", "standard": "标准", "pass": "合格", "fallback": "兜底"}
+
+
 def format_candidates(candidates: list[dict]) -> str:
-    """候选菜一行一道：id/名称/菜系/标签/热量/辣度/价格/份量/可调项摘要。"""
+    """候选菜一行一道：档位/ id / 名称 / 菜系 / 标签 / 热量 / 辣度 / 价格 / 份量 / 可调项摘要。"""
     lines: list[str] = []
     for c in candidates:
         d = c.get("dish") or c
         did = c.get("id", d.get("id"))
-        seg: list[str] = [f"[id={did}] {d.get('name', '')}"]
+        tier = c.get("tier")
+        prefix = f"【{_TIER_LABEL[tier]}】" if tier in _TIER_LABEL else ""
+        seg: list[str] = [f"{prefix}[id={did}] {d.get('name', '')}"]
         if d.get("cuisine"):
             seg.append(str(d["cuisine"]))
         tags = _join_tags(d)

@@ -234,10 +234,20 @@ def main() -> int:
     tiers_t = [e.get("tier") for e in res_t["top"]]
     explore_t = res_t.get("explore")
     check(
-        "分级优先：top 先取完 2 道优秀，再补 1 道标准；explore 取剩余的 1 道标准",
-        len(res_t["top"]) == 3 and tiers_t == ["excellent", "excellent", "standard"]
-        and explore_t and explore_t.get("tier") == "standard",
+        "分档均衡：三档都有 → top 优/标/合 各 1 道；explore 取剩余优秀",
+        len(res_t["top"]) == 3 and tiers_t == ["excellent", "standard", "pass"]
+        and explore_t and explore_t.get("tier") == "excellent",
         f"top={[(e['dish']['name'], e.get('tier'), e['score']) for e in res_t['top']]} explore={explore_t and (explore_t['dish']['name'], explore_t.get('tier'))}",
+    )
+    menu_es = [d for d in menu_tier if not d["name"].startswith("合格")]
+    res_es = rules.recommend(prof100, menu_es, {"exploreRate": 0, "history": []})
+    tiers_es = [e.get("tier") for e in res_es["top"]]
+    explore_es = res_es.get("explore")
+    check(
+        "分档均衡：只有优秀+标准 → top 优/标/优，explore 补标准",
+        tiers_es == ["excellent", "standard", "excellent"]
+        and explore_es and explore_es.get("tier") == "standard",
+        f"top={[(e['dish']['name'], e.get('tier')) for e in res_es['top']]} explore={explore_es and (explore_es['dish']['name'], explore_es.get('tier'))}",
     )
     check(
         "dish/reason/debug 与 top[0] 三处对齐",
@@ -272,6 +282,25 @@ def main() -> int:
         and res_low["top"][0].get("tier") == "fallback"
         and res_low["debug"]["score"] == 20,
         f" std={res_s['top'][0].get('tier')} pass={res_p['top'][0].get('tier')} low={res_low['top'][0].get('tier')}/{res_low['debug']['score']}",
+    )
+
+    # 13.5) 待补全自建菜（tags_complete=0）：不误判清淡，按理论满分 65% 保底进合格池
+    incomplete_dish = {
+        "name": "自建待补全", "price": None, "calories": None, "spicy": 0,
+        "heaviness": None, "serving": "single", "cuisine": "西式",
+        "suitableMood": [], "meal_tags": [], "tags": ["家常菜"], "tags_complete": 0,
+    }
+    inc_scored = rules.score_dish(incomplete_dish, prof100, rules.merge_avoid(prof100))
+    inc_pool = rules.qualified_scored([{"dish": incomplete_dish, **inc_scored}], prof100)
+    check(
+        "待补全菜：不因 spicy=0 被误判清淡；分数保底到理论满分 65%（合格档）并标注暂估",
+        inc_scored["score"] == 20
+        and "清淡口味，符合你的偏好" not in inc_scored["hits"]
+        and len(inc_pool) == 1 and inc_pool[0]["score"] == 65
+        and inc_pool[0]["tier"] == "pass"
+        and inc_pool[0].get("incompleteDefault") is True
+        and any("标签待补全" in h for h in inc_pool[0]["hits"]),
+        f"raw={inc_scored} pool={[(x['score'], x['tier'], x['hits']) for x in inc_pool]}",
     )
 
     # 14) 防重复：最近展示过的菜优先避开；全展示过才允许重复；菜品太少 pool_size=1
