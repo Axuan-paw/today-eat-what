@@ -51,11 +51,23 @@ USE today_eat_what;
 --    生活比喻：户口本的一页，一个人占一行
 -- ------------------------------------------------------------
 CREATE TABLE users (
-  id          INT NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '用户ID，自动编号',
-  username    VARCHAR(50) NOT NULL COMMENT '用户名，唯一且必填',
-  created_at  DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  id            INT NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '用户ID，自动编号',
+  username      VARCHAR(50) NOT NULL COMMENT '用户名，唯一且必填',
+  password_hash VARCHAR(255) NULL COMMENT 'PBKDF2 密码哈希（NULL=未设密码，V3.0 M3-d；格式 pbkdf2$迭代$salt_hex$hash_hex）',
+  created_at    DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   UNIQUE KEY uk_users_username (username)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户表（V2.0 不实现登录，先建好）';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户表（V3.0 支持最简登录/会话，匿名仍可用）';
+
+-- 登录会话表（V3.0 M3-d）
+CREATE TABLE user_sessions (
+  token       CHAR(64) PRIMARY KEY COMMENT '会话 token（secrets.token_urlsafe(32)）',
+  user_id     INT NOT NULL COMMENT '所属用户',
+  created_at  DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  expires_at  DATETIME NOT NULL COMMENT '过期时间（创建后 7 天）',
+  KEY idx_user_sessions_user (user_id),
+  KEY idx_user_sessions_expires (expires_at),
+  CONSTRAINT fk_user_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='登录会话表（V3.0 M3-d）';
 
 
 -- ------------------------------------------------------------

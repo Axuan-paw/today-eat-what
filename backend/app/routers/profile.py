@@ -5,7 +5,9 @@ PUT  /api/profile   局部更新画像（只改请求里出现的字段）
 GET  /api/history   最近抽到的菜名（最多 8 条，来自 pick_history）
 POST /api/history   记一笔抽到的菜（pushHistory）
 
-单用户假设：取 users 表 id 最小的那个用户（当前库里只有 Axuan）。
+单用户/多用户：
+  V3.0 M3-d 起优先使用请求级当前用户（Bearer token 解析，见 app/auth.py）；
+  无 token / 失效 token 回落 users 表 id 最小的默认用户（匿名兼容，旧测试照旧）。
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 
 from .. import db
+from ..auth import current_user_id
 from ..schemas import HistoryIn, ProfilePatch
 
 router = APIRouter(prefix="/api", tags=["profile"])
@@ -36,6 +39,14 @@ ALL_CATEGORIES = ("cuisine", "taste", "health", "mood", "ingredient", "meal", "t
 
 
 def _current_user_id(cur) -> int:
+    # V3.0 M3-d：优先用中间件按 Bearer token 解析出的当前用户；
+    # 匿名 / 失效 token → 回落默认用户（users 最小 id），保持旧行为与旧测试兼容。
+    uid = current_user_id.get()
+    if uid is not None:
+        cur.execute("SELECT id FROM users WHERE id = %s", (uid,))
+        row = cur.fetchone()
+        if row is not None:
+            return row["id"]
     cur.execute("SELECT id FROM users ORDER BY id LIMIT 1")
     row = cur.fetchone()
     if row is None:

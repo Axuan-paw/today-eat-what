@@ -245,7 +245,7 @@
     <!-- ================= 对话主界面 ================= -->
     <section class="view view-chat" id="view-chat">
       <div class="chat-top">
-        <div class="brand-row"><h1>今天吃什么</h1><span class="ver">V3 · 说一句话就行</span></div>
+        <div class="brand-row"><h1>今天吃什么</h1><span class="ver">V3 · 说一句话就行</span><span class="ver" id="whoami">匿名模式</span></div>
         <div class="avoid-banner ok" id="avoidBanner">正在读取忌口设置…</div>
       </div>
       <div class="chat-scroll" id="chatScroll">
@@ -504,6 +504,28 @@
         <button class="back-btn" data-back>← 返回对话</button>
         <h2>⚙ 设置</h2>
       </div>
+      <div class="card" id="accountCard">
+        <div class="card-title">账户（配置隔离：每个人的忌口 / 偏好 / 最近记录独立保存）
+          <span class="badge" id="authWho">匿名</span>
+        </div>
+        <div class="form-grid">
+          <div class="row2">
+            <label class="field"><span>用户名</span>
+              <input type="text" id="authUsername" autocomplete="username" maxlength="30" placeholder="匿名使用可不填" />
+            </label>
+            <label class="field"><span>密码（≥6 位，仅注册/登录时填）</span>
+              <input type="password" id="authPassword" autocomplete="current-password" maxlength="128" placeholder="不会回显、不打日志" />
+            </label>
+          </div>
+          <div class="row-actions">
+            <button class="btn primary" id="authLogin" type="button">登录</button>
+            <button class="btn ghost" id="authRegister" type="button">注册并登录</button>
+            <button class="btn ghost" id="authLogout" type="button">退出登录</button>
+          </div>
+          <div class="hint settings-msg" id="authMsg"></div>
+        </div>
+        <div class="hint">不登录 = 匿名（沿用默认用户，体验和旧版一致）；登录后只读写自己的画像、忌口、饭搭子和最近记录（token 存浏览器本地，7 天有效）。模型配置是部署级共享，不按用户隔离。</div>
+      </div>
       <div class="card">
         <div class="card-title">模型配置（OpenAI 兼容接口）</div>
         <div class="form-grid">
@@ -572,6 +594,14 @@
 const STORAGE_KEY_V1 = "today-eat-what:v1";
 const STORAGE_KEY= "today-eat-what:v2";
 
+// ===== V3.0 M3-d：最简账户（token 存 localStorage；不写进 URL / 不打印） =====
+const AUTH_TOKEN_KEY = "today-eat-what:token";
+let currentUser = null;   // {id, username} | null（null = 匿名，沿用默认用户）
+function authToken() { try { return localStorage.getItem(AUTH_TOKEN_KEY) || ""; } catch (e) { return ""; } }
+function setAuthToken(t) { try { if (t) localStorage.setItem(AUTH_TOKEN_KEY, t); else localStorage.removeItem(AUTH_TOKEN_KEY); } catch (e) {} }
+// 本地缓存按身份隔离：匿名用原键；登录用户用独立键，避免 A 的画像/忌口残留在匿名缓存里
+function stateStorageKey() { return currentUser ? STORAGE_KEY + ":u" + currentUser.id : STORAGE_KEY; }
+
 const DEFAULT_DISHES = [
   { name: "麻辣烫", tags: ["川味", "汤"], price: 18 ,cuisine:"川湘",calories:550,spicy:3,heaviness:"heavy",suitableMood:["低落","想解压"],serving:"single"},
   { name: "黄焖鸡米饭", tags: ["中式", "饭"], price: 20,cuisine: "北方",calories: 600,spicy:1,heaviness:"medium",suitableMood:[],serving:"single"},
@@ -627,7 +657,7 @@ function upgradeDish(oldDish){
 function load() {
   // 1. 优先读取当前版本 (v2)。如果读到了且有效，直接返回，不要去碰 v1！
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(stateStorageKey());
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed.version === 2 && Array.isArray(parsed.dishes) && parsed.dishes.length) {
@@ -648,6 +678,7 @@ function load() {
 
 // 把 v1 升级成 v2；没有旧数据或迁移失败就返回 null
 function migrateFromV1() {
+  if (currentUser) return null; // 旧版匿名数据不迁移进登录用户的独立缓存
   const oldRaw = localStorage.getItem(STORAGE_KEY_V1);
   if (!oldRaw) return null;
 
@@ -696,7 +727,7 @@ function defaultState() {
   };
 }
 function save() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  try { localStorage.setItem(stateStorageKey(), JSON.stringify(state)); } catch (e) {}
 }
 
 function esc(s) {
@@ -741,7 +772,7 @@ function isTransportError(e) {
 
 const LocalStore = {
   async load() { return load(); },
-  async save(st) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(st)); } catch (e) {} },
+  async save(st) { try { localStorage.setItem(stateStorageKey(), JSON.stringify(st)); } catch (e) {} },
   async addDish(dish) {
     const st = load();
     st.dishes.push(upgradeDish(dish));
@@ -778,10 +809,14 @@ const ApiStore = {
     }
     const controller = new AbortController();
     const timer = setTimeout(function () { controller.abort(); }, timeoutMs);
+    // 有登录 token 才带 Authorization；匿名请求与旧版完全一致
+    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    const _tk = authToken();
+    if (_tk) headers["Authorization"] = "Bearer " + _tk;
     try {
       const res = await fetch(API_BASE + path, {
         ...options,
-        headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+        headers: headers,
         signal: controller.signal
       });
       const text = await res.text();
@@ -815,7 +850,7 @@ const ApiStore = {
       profile: normalizeProfile(results[1])
     };
   },
-  async save(st) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(st)); } catch (e) {} },
+  async save(st) { try { localStorage.setItem(stateStorageKey(), JSON.stringify(st)); } catch (e) {} },
   async addDish(dish) {
     await this._request("/api/dishes", { method: "POST", body: JSON.stringify(dish) });
     return this.load();
@@ -1763,9 +1798,102 @@ document.getElementById("setProvider").addEventListener("change", function (e) {
 });
 document.getElementById("recommendBtn2").addEventListener("click", onRecommend);
 
+// ===== V3.0 M3-d：账户操作（登录 / 注册 / 退出；token 只放 localStorage，不外显） =====
+function setAuthMsg(text, kind) {
+  const el = document.getElementById("authMsg");
+  if (!el) return;
+  el.textContent = text || "";
+  el.className = "hint settings-msg" + (kind ? " " + kind : "");
+}
+
+function updateAuthUI() {
+  const name = currentUser ? currentUser.username : "匿名";
+  const whoami = document.getElementById("whoami");
+  if (whoami) whoami.textContent = currentUser ? ("👤 " + currentUser.username) : "匿名模式";
+  const authWho = document.getElementById("authWho");
+  if (authWho) authWho.textContent = currentUser ? ("已登录 · " + currentUser.username) : "匿名";
+  const logoutBtn = document.getElementById("authLogout");
+  if (logoutBtn) logoutBtn.disabled = !currentUser;
+}
+
+function clearChatForIdentitySwitch() {
+  const log = document.getElementById("chatLog");
+  if (log && typeof log === "object") log.innerHTML = "";
+  const welcome = document.getElementById("chatWelcome");
+  if (welcome && welcome.hidden !== undefined) welcome.hidden = false;
+}
+
+async function reloadStateForIdentity() {
+  clearChatForIdentitySwitch();
+  try {
+    const st = await store.load();
+    if (apiOnline) applyState(st);
+    else { const local = load(); if (local && local.dishes) applyState(local); }
+  } catch (e) {
+    console.warn("切换账户后加载数据失败：", e && e.message);
+  }
+  renderAll();
+  updateAuthUI();
+  renderAvoidBanner();
+}
+
+async function doAuthAction(path) {
+  const usernameEl = document.getElementById("authUsername");
+  const passwordEl = document.getElementById("authPassword");
+  const username = ((usernameEl && usernameEl.value) || "").trim();
+  const password = (passwordEl && passwordEl.value) || "";
+  if (!username) { setAuthMsg("请先填写用户名", "err"); return; }
+  if (!password) { setAuthMsg("请填写密码", "err"); return; }
+  if (path.endsWith("/register") && password.length < 6) { setAuthMsg("密码至少 6 位", "err"); return; }
+  setAuthMsg(path.endsWith("/register") ? "正在注册…" : "正在登录…");
+  try {
+    const res = await ApiStore._request(path, { method: "POST", body: JSON.stringify({ username, password }) }, 12000);
+    if (!res || !res.token || !res.user || !res.user.username) throw new Error("认证接口返回结构不正确");
+    setAuthToken(res.token);
+    currentUser = { id: res.user.id, username: res.user.username };
+    if (passwordEl) passwordEl.value = "";
+    setAuthMsg(path.endsWith("/register") ? "注册成功，已登录 ✓" : "登录成功 ✓", "ok");
+    await reloadStateForIdentity();
+  } catch (e) {
+    setAuthMsg((path.endsWith("/register") ? "注册失败：" : "登录失败：") + (e && e.message ? e.message : e), "err");
+  }
+}
+
+async function logoutAuth() {
+  try { await ApiStore._request("/api/auth/logout", { method: "POST" }, 8000); } catch (e) {}
+  setAuthToken("");
+  currentUser = null;
+  setAuthMsg("已退出，回到匿名模式（默认用户）", "ok");
+  await reloadStateForIdentity();
+}
+
+// 页面加载时用已存 token 恢复登录态；失效(401)才清 token，网络失败先按匿名展示不清 token
+async function restoreAuth() {
+  const tk = authToken();
+  if (!tk) { updateAuthUI(); return; }
+  try {
+    const me = await ApiStore._request("/api/auth/me", {}, 6000);
+    if (me && me.id && me.username) {
+      currentUser = { id: me.id, username: me.username };
+      updateAuthUI();
+      return;
+    }
+    setAuthToken("");
+  } catch (e) {
+    if (e && (e.status === 401 || e.status === 403)) setAuthToken("");
+  }
+  currentUser = null;
+  updateAuthUI();
+}
+
+document.getElementById("authLogin").addEventListener("click", function () { doAuthAction("/api/auth/login"); });
+document.getElementById("authRegister").addEventListener("click", function () { doAuthAction("/api/auth/register"); });
+document.getElementById("authLogout").addEventListener("click", logoutAuth);
+
 // 初始化：初始 state 已同步从本地 load()（与 V1 一致）；
 // 后端加载成功才用后端数据替换，失败则继续用本地数据（不白屏）
 (async function init() {
+  await restoreAuth();
   try {
     const st = await store.load();
     if (apiOnline) applyState(st);
@@ -1774,6 +1902,7 @@ document.getElementById("recommendBtn2").addEventListener("click", onRecommend);
   }
   showView("chat");
   renderAll();
+  updateAuthUI();
 })();
 </script>
 </body>
