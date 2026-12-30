@@ -209,6 +209,26 @@
   .settings-msg.ok { color: var(--ok); }
   .settings-msg.err { color: var(--danger); }
 
+  /* ===== V3 交互优化：紧凑推荐卡 / 推荐收起 / 管理分板块 / 添加编辑面板 ===== */
+  .rec-card { padding: 10px 12px; gap: 4px; border-radius: 12px; }
+  .rec-name { font-size: 16px; }
+  .rec-reason { font-size: 11px; min-height: 0; line-height: 1.45; }
+  .rec-tags .mini-tag { font-size: 10px; padding: 1px 6px; }
+  .rec-card .choose { padding: 5px 10px; font-size: 11px; border-radius: 8px; align-self: flex-start; width: auto; }
+  .chat-cards .rec-card { padding: 9px 10px; }
+  .chat-rec-box { align-self: stretch; }
+  .chat-rec-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); margin: 2px 0 4px; }
+  .chat-cards[hidden] { display: none !important; }
+  .rec-body[hidden] { display: none !important; }
+  .chat-input-row { position: sticky; bottom: 0; background: var(--card); z-index: 3; padding-bottom: 4px; }
+  .manage-tabs { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+  .manage-tabs .tab-btn.active { background: var(--accent-soft); color: var(--accent2); border-color: #f0d3ad; font-weight: 700; }
+  .row .edit { border: 0; background: transparent; color: #9a6a3a; cursor: pointer; font-size: 13px; padding: 0 4px; line-height: 1; }
+  .row .edit:hover { color: var(--accent2); }
+  .pager-row { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 8px; }
+  #addPanel .card-title { margin-bottom: 0; }
+  #addPanel .form-grid { gap: 8px; }
+
   @media (max-width: 860px) {
     .app { flex-direction: column; padding: 10px 10px 30px; gap: 10px; }
     .rail { width: 100%; flex: 0 0 auto; position: sticky; top: 0; z-index: 20; flex-direction: row; overflow-x: auto; padding: 8px 6px; border-radius: 16px; gap: 2px; justify-content: space-between; }
@@ -217,7 +237,7 @@
     .nav-item .nav-ico { font-size: 17px; }
     .main { width: 100%; }
     .view-chat { min-height: calc(100vh - 120px); padding: 12px; border-radius: 18px; }
-    .chat-scroll { max-height: none; }
+    .chat-scroll { max-height: 54vh; overflow-y: auto; }
     .chat-cards { grid-template-columns: 1fr; }
     .cap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .rec-grid { grid-template-columns: 1fr; }
@@ -234,7 +254,6 @@
     <button class="nav-item" data-view="recommend" title="智能推荐 3+1"><span class="nav-ico">🎯</span><span>推荐</span></button>
     <button class="nav-item" data-view="random" title="随机抽"><span class="nav-ico">🎲</span><span>随机抽</span></button>
     <button class="nav-item" data-view="profile" title="我的偏好"><span class="nav-ico">👤</span><span>偏好</span></button>
-    <button class="nav-item" data-view="add" title="添加菜品"><span class="nav-ico">➕</span><span>加菜</span></button>
     <button class="nav-item" data-view="manage" title="菜品管理"><span class="nav-ico">🍽</span><span>管理</span></button>
     <button class="nav-item" data-view="settings" title="模型设置"><span class="nav-ico">⚙</span><span>设置</span></button>
     <button class="nav-item" data-view="history" title="最近抽到"><span class="nav-ico">🕘</span><span>最近</span></button>
@@ -288,9 +307,12 @@
         <div class="rec-head">
           <h2>为你精选</h2>
           <span class="badge" id="recBadge"></span>
+          <button class="btn ghost small" id="recToggle" type="button" style="margin-left:auto">收起推荐 ▲</button>
         </div>
-        <div id="recGrid" class="rec-grid"></div>
-        <div id="exploreWrap" class="explore-wrap"></div>
+        <div id="recBody" class="rec-body">
+          <div id="recGrid" class="rec-grid"></div>
+          <div id="exploreWrap" class="explore-wrap"></div>
+        </div>
       </section>
     </section>
 
@@ -401,17 +423,26 @@
             <input type="number" id="profileBudget" placeholder="不限" />
           </label>
         </div>
-        <div class="hint">改完立即保存：后端在线写数据库，离线写本地缓存；对话页顶部会醒目展示你的忌口。</div>
+        <div class="row-actions" style="margin-top:10px">
+          <button class="btn primary" id="profileSave" type="button">💾 保存偏好</button>
+          <span class="hint settings-msg" id="profileMsg" style="margin-top:0"></span>
+        </div>
+        <div class="hint">修改后会即时生效并自动同步；点「保存偏好」可手动确认保存到后端（离线保存到本地），成功后会有提示。对话页顶部会醒目展示你的忌口。</div>
       </div>
     </section>
 
-    <!-- ================= ➕ 添加菜品 ================= -->
-    <section class="view" id="view-add" hidden>
+    <!-- ================= 🍽 菜品管理（含我的菜品添加/编辑） ================= -->
+    <section class="view" id="view-manage" hidden>
       <div class="panel-head">
         <button class="back-btn" data-back>← 返回对话</button>
-        <h2>➕ 添加菜品</h2>
+        <h2>🍽 菜品管理（<span id="count">0</span> 道）</h2>
       </div>
-      <div class="card">
+
+      <div class="card" id="addPanel" hidden>
+        <div class="card-title" style="margin-bottom:8px">
+          <span id="addPanelTitle">➕ 添加我的菜品</span>
+          <button class="btn ghost small" id="addPanelClose" type="button">收起</button>
+        </div>
         <div class="form-grid">
           <label class="field"><span>添加方式</span>
             <select id="newMode" class="mini" title="简略：只填基础信息，可让模型补全；详细：手工填全量标签">
@@ -531,16 +562,17 @@
           <option value="下午茶"></option><option value="夜宵"></option>
         </datalist>
       </div>
-    </section>
 
-    <!-- ================= 🍽 菜品管理 ================= -->
-    <section class="view" id="view-manage" hidden>
-      <div class="panel-head">
-        <button class="back-btn" data-back>← 返回对话</button>
-        <h2>🍽 菜品管理（<span id="count">0</span> 道）</h2>
-      </div>
       <div class="card">
-        <input type="text" id="filter" placeholder="搜索菜名 / 标签…" />
+        <div class="row-actions" style="justify-content:space-between;align-items:center;">
+          <div class="manage-tabs">
+            <button class="btn ghost small tab-btn active" id="tabSystem" type="button">系统菜品（<span id="tabSystemCount">0</span>）</button>
+            <button class="btn ghost small tab-btn" id="tabMine" type="button">我的菜品（<span id="tabMineCount">0</span>）</button>
+          </div>
+          <button class="btn primary small" id="openAddPanel" type="button">➕ 添加我的菜品</button>
+        </div>
+        <div class="hint" id="manageTabHint" style="margin-top:8px">系统菜品：内置菜库，可查询、编辑，不可删除。</div>
+        <input type="text" id="filter" placeholder="搜索菜名 / 标签…" style="margin-top:8px" />
         <div class="filter-row">
           <select id="filterCuisine" class="mini" title="按菜系筛选">
             <option value="">全部菜系</option>
@@ -564,11 +596,14 @@
           </select>
           <button class="btn ghost" id="filterReset" type="button">重置</button>
         </div>
-        <div class="meta" style="margin-top:8px;margin-bottom:6px;">
-          <label><input type="checkbox" id="includeMine" checked /> 包含我的自建菜（取消勾选只看系统菜）</label>
-        </div>
-        <div class="meta">显示 <span id="shownCount">0</span> / <span id="totalCount">0</span> 道 · 按类型分组</div>
+        <div class="meta">本页显示 <span id="shownCount">0</span> / 共 <span id="totalCount">0</span> 道 · 第 <span id="pageInfo">1 / 1</span> 页 · 按类型分组（每页 30 条）</div>
         <div class="list" id="list"></div>
+        <div class="pager-row" id="pagerRow">
+          <button class="btn ghost small" id="prevPage" type="button">← 上一页</button>
+          <span class="hint" id="pagerText" style="margin:0"></span>
+          <button class="btn ghost small" id="nextPage" type="button">下一页 →</button>
+        </div>
+        <div class="hint settings-msg" id="manageMsg"></div>
       </div>
     </section>
 
@@ -875,8 +910,31 @@ const LocalStore = {
   async removeDish(id) {
     const st = load();
     const match = function (d) { return (d.id != null && String(d.id) === String(id)) || d.name === id; };
+    const target = st.dishes.find(match);
+    if (target && !target.is_mine) {
+      const err = new Error("系统菜品不可删除，只能查看或编辑");
+      err.status = 403;
+      throw err;
+    }
     st.dishes = st.dishes.filter(function (d) { return !match(d); });
     if (st.current && match(st.current)) st.current = null;
+    await this.save(st);
+    return st;
+  },
+  async updateDish(id, patch) {
+    const st = load();
+    const keyOf = function (d) { return d.id != null ? String(d.id) : d.name; };
+    const idx = st.dishes.findIndex(function (d) { return keyOf(d) === String(id) || d.name === id; });
+    if (idx < 0) {
+      const err = new Error("菜品不存在");
+      err.status = 404;
+      throw err;
+    }
+    const old = st.dishes[idx];
+    const merged = upgradeDish({ ...old, ...patch, id: old.id, owner_id: old.owner_id, is_mine: old.is_mine });
+    if (patch.tags_complete != null) merged.tags_complete = patch.tags_complete;
+    st.dishes[idx] = merged;
+    if (st.current && (keyOf(st.current) === keyOf(old) || st.current.name === old.name)) st.current = merged;
     await this.save(st);
     return st;
   },
@@ -952,6 +1010,10 @@ const ApiStore = {
     await this._request("/api/dishes/" + encodeURIComponent(id), { method: "DELETE" });
     return this.load();
   },
+  async updateDish(id, patch) {
+    await this._request("/api/dishes/" + encodeURIComponent(id), { method: "PUT", body: JSON.stringify(patch) });
+    return this.load();
+  },
   async updateProfile(patch) {
     await this._request("/api/profile", { method: "PUT", body: JSON.stringify(patch) });
     return this.load();
@@ -1000,6 +1062,20 @@ const store = {
       if (!isTransportError(e)) throw e;
       apiOnline = false;
       const st = await LocalStore.removeDish(id);
+      await LocalStore.save(st);
+      return st;
+    }
+  },
+  async updateDish(id, patch) {
+    try {
+      const st = await ApiStore.updateDish(id, patch);
+      apiOnline = true;
+      await LocalStore.save(st);
+      return st;
+    } catch (e) {
+      if (!isTransportError(e)) throw e;
+      apiOnline = false;
+      const st = await LocalStore.updateDish(id, patch);
       await LocalStore.save(st);
       return st;
     }
@@ -1094,9 +1170,12 @@ function scoreDish(dish, profile, avoid) {
   }
 
   // 4. 规则二：减脂目标（+25分，注意 null 比较陷阱！）
-  if (profile.goals && profile.goals.includes("减脂") && dish.calories != null && dish.calories <= 400) {
+  // V3 优化：排除油炸/重口/heavy，并把具体千卡写进理由，避免薯条也被说「热量较低」
+  const dTags = dish.tags || [];
+  if (profile.goals && profile.goals.includes("减脂") && dish.calories != null && dish.calories <= 400
+      && !dTags.includes("油炸") && !dTags.includes("重口") && dish.heaviness !== "heavy") {
     score += 25;
-    hits.push("热量较低，适合减脂");
+    hits.push("热量约" + dish.calories + "kcal且非油炸，适合减脂");
   }
 
   // 5. 规则三：心情匹配（+15分，注意 taste 为空时不能报错）
@@ -1125,10 +1204,9 @@ function scoreDish(dish, profile, avoid) {
     }
   }
 
-  // 规则五：增肌目标（+20分）—— 要高蛋白、热量够、且不是油炸（与后端 rules.py 同口径）
-  const dTags = dish.tags || [];
+  // 规则五：增肌目标（+20分）—— 要高蛋白、热量够、非油炸、且非重油（与后端 rules.py 同口径）
   if (profile.goals && profile.goals.includes("增肌") && dish.calories != null && dish.calories >= 600
-      && dTags.includes("高蛋白") && !dTags.includes("油炸")) {
+      && dTags.includes("高蛋白") && !dTags.includes("油炸") && dish.heaviness !== "heavy") {
     score += 20;
     hits.push("高蛋白且热量充足，适合增肌");
   }
@@ -1333,9 +1411,19 @@ function recCardHtml(entry, index, isExplore) {
     + '</article>';
 }
 
+let recCollapsed = false;
+function setRecCollapsed(v) {
+  recCollapsed = !!v;
+  const body = document.getElementById("recBody");
+  const btn = document.getElementById("recToggle");
+  if (body) body.hidden = recCollapsed;
+  if (btn) btn.textContent = recCollapsed ? "展开推荐 ▼" : "收起推荐 ▲";
+}
+
 function hideRecommendation() {
   const section = document.getElementById("recSection");
   if (section && section.hidden !== undefined) section.hidden = true;
+  setRecCollapsed(false);
 }
 
 function showRecommendation(r) {
@@ -1356,7 +1444,12 @@ function showRecommendation(r) {
   exploreWrap.innerHTML = explore ? recCardHtml(explore, 0, true) : "";
   if (badge) badge.textContent = apiOnline ? "后端规则引擎" : "本地规则引擎（降级）";
   section.hidden = false;
+  setRecCollapsed(false);
 }
+
+document.getElementById("recToggle").addEventListener("click", function () {
+  setRecCollapsed(!recCollapsed);
+});
 
 function chooseDish(name) {
   const d = state.dishes.find(function (x) { return x.name === name; });
@@ -1387,14 +1480,33 @@ function dedupeList(arr) {
   return out;
 }
 
-function setAddMsg(text) {
+const DISH_TYPE_WORDS = ["饭", "面", "粉", "汤", "炸物", "轻食", "粥", "小食", "家常菜", "烧烤", "火锅", "甜品", "饮品", "饼", "凉菜"];
+const DISH_INGREDIENT_WORDS = ["花生", "海鲜", "牛羊肉", "猪肉", "鸡蛋", "牛奶", "香菜", "内脏", "葱", "蒜", "姜", "萝卜", "芹菜", "韭菜", "香菇", "青椒", "洋葱"];
+let editingDishId = null;
+let editingDishName = "";
+let manageTab = "system";
+let managePage = 1;
+const MANAGE_PAGE_SIZE = 30;
+
+function dishKey(d) { return d && d.id != null ? String(d.id) : (d ? d.name : ""); }
+
+function setAddMsg(text, kind) {
   const el = document.getElementById("addMsg");
-  if (el) el.textContent = text || "";
+  if (!el) return;
+  el.textContent = text || "";
+  el.className = "hint settings-msg" + (kind ? " " + kind : "");
+}
+
+function setManageMsg(text, kind) {
+  const el = document.getElementById("manageMsg");
+  if (!el) return;
+  el.textContent = text || "";
+  el.className = "hint settings-msg" + (kind ? " " + kind : "");
 }
 
 function updateAddModeUI() {
   const modeEl = document.getElementById("newMode");
-  const mode = (modeEl && modeEl.value) || "simple";
+  const mode = editingDishId != null ? "detailed" : ((modeEl && modeEl.value) || "simple");
   const detail = document.getElementById("addDetailFields");
   const simpleActions = document.getElementById("addSimpleActions");
   if (detail) detail.hidden = mode !== "detailed";
@@ -1416,12 +1528,67 @@ function resetAddForm() {
   const servEl = document.getElementById("newServing");
   if (servEl) servEl.value = "single";
   const modeEl = document.getElementById("newMode");
-  if (modeEl) modeEl.value = "simple";
+  if (modeEl) { modeEl.value = "simple"; modeEl.disabled = false; }
   const box = document.getElementById("suggestBox");
   if (box) { box.hidden = true; box.textContent = ""; }
   const confirm = document.getElementById("suggestConfirmBtn");
-  if (confirm) confirm.hidden = true;
+  if (confirm) { confirm.hidden = true; confirm.textContent = "确认补全并添加"; }
+  const addBtn = document.getElementById("addBtn");
+  if (addBtn) addBtn.textContent = "添加菜品";
+  const title = document.getElementById("addPanelTitle");
+  if (title) title.textContent = "➕ 添加我的菜品";
+  editingDishId = null;
+  editingDishName = "";
+  setAddMsg("");
   updateAddModeUI();
+}
+
+function closeAddPanel() {
+  const panel = document.getElementById("addPanel");
+  if (panel) panel.hidden = true;
+  resetAddForm();
+}
+
+function openAddPanel(dish) {
+  const panel = document.getElementById("addPanel");
+  if (!panel) return;
+  resetAddForm();
+  panel.hidden = false;
+  const title = document.getElementById("addPanelTitle");
+  const modeEl = document.getElementById("newMode");
+  const addBtn = document.getElementById("addBtn");
+  const confirmBtn = document.getElementById("suggestConfirmBtn");
+  if (dish) {
+    editingDishId = dishKey(dish);
+    editingDishName = dish.name;
+    if (modeEl) { modeEl.value = "detailed"; modeEl.disabled = true; }
+    if (title) title.textContent = "✏️ 编辑菜品：" + dish.name + (dish.is_mine ? "" : "（系统菜）");
+    if (addBtn) addBtn.textContent = "保存修改";
+    if (confirmBtn) confirmBtn.textContent = "确认补全并保存修改";
+    const tags = dish.tags || [];
+    const type = DISH_TYPE_WORDS.find(function (t) { return tags.indexOf(t) >= 0; }) || "";
+    document.getElementById("newName").value = dish.name || "";
+    document.getElementById("newCuisine").value = dish.cuisine || "其他";
+    document.getElementById("newType").value = type;
+    document.getElementById("newPrice").value = dish.price != null ? dish.price : "";
+    document.getElementById("newTags").value = tags.filter(function (t) {
+      return t !== type && DISH_INGREDIENT_WORDS.indexOf(t) < 0;
+    }).join(",");
+    document.getElementById("newIngredients").value = tags.filter(function (t) {
+      return DISH_INGREDIENT_WORDS.indexOf(t) >= 0;
+    }).join(",");
+    document.getElementById("newMood").value = (dish.suitableMood || []).join(",");
+    document.getElementById("newMeal").value = (dish.meal_tags || []).join(",");
+    document.getElementById("newCalories").value = dish.calories != null ? dish.calories : "";
+    document.getElementById("newSpicy").value = dish.spicy != null ? dish.spicy : "";
+    document.getElementById("newHeaviness").value = dish.heaviness || "";
+    document.getElementById("newServing").value = dish.serving || "single";
+    document.getElementById("newNote").value = "";
+  }
+  updateAddModeUI();
+  if (typeof panel.scrollIntoView === "function") panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  const nameEl = document.getElementById("newName");
+  if (nameEl && typeof nameEl.focus === "function") nameEl.focus();
 }
 
 async function suggestTags() {
@@ -1501,7 +1668,7 @@ async function suggestTags() {
         + " · 份量 " + (suggestion.serving || "-");
     }
     if (confirmBtn) confirmBtn.hidden = false;
-    setAddMsg("补全完成，可修改上方字段后点「确认补全并添加」");
+    setAddMsg("补全完成，可修改上方字段后点「" + (editingDishId != null ? "确认补全并保存修改" : "确认补全并添加") + "」");
   } catch (e) {
     const msg = e && e.message ? e.message : String(e);
     if (box) box.textContent = "暂时无法补全（" + msg + "），先按简略添加即可。";
@@ -1512,7 +1679,8 @@ async function suggestTags() {
 }
 
 async function addDish(forceDetailed) {
-  const detailed = forceDetailed === true;
+  const isEdit = editingDishId != null;
+  const detailed = forceDetailed === true || isEdit;
   const nameEl = document.getElementById("newName");
   const tagsEl = document.getElementById("newTags");
   const ingEl = document.getElementById("newIngredients");
@@ -1520,9 +1688,14 @@ async function addDish(forceDetailed) {
   const modeEl = document.getElementById("newMode");
   const typeEl = document.getElementById("newType");
   const name = ((nameEl && nameEl.value) || "").trim();
-  if (!name) { if (nameEl) nameEl.focus(); return; }
-  if (state.dishes.some(function (d) { return d.name === name; })) {
-    alert("已经有这道菜了");
+  if (!name) { setAddMsg("请先填写菜名", "err"); if (nameEl && typeof nameEl.focus === "function") nameEl.focus(); return; }
+  const dup = state.dishes.some(function (d) {
+    if (d.name !== name) return false;
+    if (isEdit && dishKey(d) === String(editingDishId)) return false;
+    return true;
+  });
+  if (dup) {
+    setAddMsg("已经有这道菜了，请换一个名字", "err");
     return;
   }
   const mode = detailed ? "detailed" : (((modeEl && modeEl.value) || "simple") === "detailed" ? "detailed" : "simple");
@@ -1531,7 +1704,8 @@ async function addDish(forceDetailed) {
   const cuisineEl = document.getElementById("newCuisine");
   const cuisine = (cuisineEl && cuisineEl.value) || "其他";
   const typeVal = ((typeEl && typeEl.value) || "").trim();
-  const dish = { name: name, price: price, cuisine: cuisine, mode: mode, tags: [] };
+  const dish = { name: name, price: price, cuisine: cuisine, tags: [] };
+  if (!isEdit) dish.mode = mode;
 
   if (mode === "simple") {
     // 简略：只保存基础信息 + 可选类型；标签完整度 tags_complete=0
@@ -1553,51 +1727,58 @@ async function addDish(forceDetailed) {
     dish.serving = (servEl && servEl.value) || "single";
     dish.suitableMood = splitTagList(document.getElementById("newMood") && document.getElementById("newMood").value);
     dish.meal_tags = splitTagList(document.getElementById("newMeal") && document.getElementById("newMeal").value);
-    dish.options = [];
+    // 编辑时不提交 options，保留系统菜/自建菜原有可调项（PUT 局部更新 omit = 不改）
+    if (isEdit) {
+      dish.tags_complete = 1;
+    } else {
+      dish.options = [];
+    }
   }
 
   try {
-    const st = await store.addDish(dish);
+    const st = isEdit
+      ? await store.updateDish(editingDishId, dish)
+      : await store.addDish(dish);
     applyState(st);
     resetAddForm();
-    setAddMsg(dishesIncludeMine ? "已添加 ✓" : "已添加 ✓（当前未勾选「包含我的自建菜」，可在菜品管理里勾选查看）");
+    const panel = document.getElementById("addPanel");
+    if (panel) panel.hidden = true;
+    if (isEdit) {
+      setManageMsg("已保存修改 ✓（" + name + "）", "ok");
+    } else {
+      manageTab = "mine";
+      managePage = 1;
+      setManageMsg("已添加 ✓（" + name + "）", "ok");
+    }
     renderAll();
-    if (nameEl) nameEl.focus();
   } catch (e) {
     // 业务错误（重名 409 / 未知标签 422 等）原样提示给界面
     const msg = e && e.message ? e.message : String(e);
+    setAddMsg((isEdit ? "保存失败：" : "添加失败：") + msg, "err");
     if (String(e && e.status) === "422" || msg.indexOf("未知标签") >= 0) {
       alert(
-        "添加失败：" + msg + "\n\n标签分两组填（逗号分隔）：\n" +
+        "保存失败：" + msg + "\n\n标签分两组填（逗号分隔）：\n" +
         "「口味/类型/健康」：口味 川味/重口/清淡/辣/酸甜/鲜/甜；类型 饭/面/粉/汤/炸物/轻食/粥/小食/家常菜/烧烤/火锅/甜品/饮品/饼/凉菜；健康 高蛋白/油炸/低脂/蔬菜\n" +
         "「食材/忌口」：花生/海鲜/牛羊肉/猪肉/鸡蛋/牛奶/香菜/内脏/葱/蒜/姜/萝卜/芹菜/韭菜/香菇/青椒/洋葱\n" +
         "菜系请用上面的下拉选。"
       );
-    } else {
-      alert("添加失败：" + msg);
     }
   }
 }
 
-async function reloadIncludeMine() {
-  const cb = document.getElementById("includeMine");
-  dishesIncludeMine = cb ? !!cb.checked : true;
-  try {
-    const st = await store.load(dishesIncludeMine);
-    if (st) applyState(st);
-  } catch (e) {
-    console.warn("切换我的自建菜显示失败：", e && e.message);
-  }
-  renderAll();
-}
-
 async function removeDish(id) {
+  const target = state.dishes.find(function (d) { return dishKey(d) === String(id); });
+  if (target && !target.is_mine) {
+    setManageMsg("系统菜品不可删除，只能查看或编辑", "err");
+    return;
+  }
   try {
     const st = await store.removeDish(id);
     applyState(st);
     renderAll();
+    setManageMsg("已删除 ✓" + (target ? "（" + target.name + "）" : ""), "ok");
   } catch (e) {
-    alert("删除失败：" + (e && e.message ? e.message : e));
+    setManageMsg("删除失败：" + (e && e.message ? e.message : e), "err");
   }
 }
 
@@ -1631,7 +1812,26 @@ function renderList() {
   const fCuisine = document.getElementById("filterCuisine").value;
   const fType = document.getElementById("filterType").value;
   const fMeal = document.getElementById("filterMeal").value;
-  const items = state.dishes.filter(function (d) {
+
+  const systemItems = state.dishes.filter(function (d) { return !d.is_mine; });
+  const mineItems = state.dishes.filter(function (d) { return !!d.is_mine; });
+  const sysCountEl = document.getElementById("tabSystemCount");
+  const mineCountEl = document.getElementById("tabMineCount");
+  if (sysCountEl) sysCountEl.textContent = systemItems.length;
+  if (mineCountEl) mineCountEl.textContent = mineItems.length;
+  const tabSys = document.getElementById("tabSystem");
+  const tabMine = document.getElementById("tabMine");
+  if (tabSys && tabSys.classList) tabSys.classList.toggle("active", manageTab === "system");
+  if (tabMine && tabMine.classList) tabMine.classList.toggle("active", manageTab === "mine");
+  const hint = document.getElementById("manageTabHint");
+  if (hint) {
+    hint.textContent = manageTab === "mine"
+      ? "我的菜品：支持添加、查询、编辑、删除，仅当前账号可见。"
+      : "系统菜品：内置菜库，可查询、编辑，不可删除。";
+  }
+
+  const base = manageTab === "mine" ? mineItems : systemItems;
+  const items = base.filter(function (d) {
     if (fCuisine && d.cuisine !== fCuisine) return false;
     if (fType && (d.tags || []).indexOf(fType) < 0) return false;
     if (fMeal && (d.meal_tags || []).indexOf(fMeal) < 0) return false;
@@ -1640,20 +1840,39 @@ function renderList() {
     return hay.indexOf(q) >= 0;
   });
 
+  const total = items.length;
+  const pages = Math.max(1, Math.ceil(total / MANAGE_PAGE_SIZE));
+  if (managePage > pages) managePage = pages;
+  if (managePage < 1) managePage = 1;
+  const start = (managePage - 1) * MANAGE_PAGE_SIZE;
+  const pageItems = items.slice(start, start + MANAGE_PAGE_SIZE);
+
   const shownEl = document.getElementById("shownCount");
   const totalEl = document.getElementById("totalCount");
-  if (shownEl) shownEl.textContent = items.length;
-  if (totalEl) totalEl.textContent = state.dishes.length;
+  const pageInfoEl = document.getElementById("pageInfo");
+  const pagerText = document.getElementById("pagerText");
+  const prevBtn = document.getElementById("prevPage");
+  const nextBtn = document.getElementById("nextPage");
+  if (shownEl) shownEl.textContent = pageItems.length;
+  if (totalEl) totalEl.textContent = total;
+  if (pageInfoEl) pageInfoEl.textContent = managePage + " / " + pages;
+  if (pagerText) pagerText.textContent = "第 " + managePage + " / " + pages + " 页";
+  if (prevBtn) prevBtn.disabled = managePage <= 1;
+  if (nextBtn) nextBtn.disabled = managePage >= pages;
 
   const list = document.getElementById("list");
   if (!items.length) {
-    list.innerHTML = '<div class="empty">' + (q || fCuisine || fType || fMeal ? "没有匹配的菜品" : "菜单是空的，先添加几道菜") + "</div>";
+    let empty = "没有匹配的菜品";
+    if (manageTab === "mine" && !base.length) empty = "还没有我的菜品，点右上角「添加我的菜品」添加";
+    else if (manageTab === "system" && !base.length) empty = "系统菜库为空";
+    else if (!q && !fCuisine && !fType && !fMeal) empty = "菜单是空的，先添加几道菜";
+    list.innerHTML = '<div class="empty">' + empty + "</div>";
     return;
   }
-  // 按类型分组（一道菜只进第一个命中的类型分组；没挂类型的进「未分类」）
+  // 按类型分组（一页 30 条，避免 1000 道一次全渲染；一道菜只进第一个命中的类型分组）
   const groups = {};
   const order = [];
-  items.forEach(function (d) {
+  pageItems.forEach(function (d) {
     const tags = d.tags || [];
     let g = "未分类";
     for (let i = 0; i < TYPE_ORDER.length; i++) {
@@ -1673,13 +1892,17 @@ function renderList() {
       const allTags = (d.cuisine ? [d.cuisine] : []).concat(d.tags || []);
       const brief = allTags.slice(0, 5).join(" · ") + (allTags.length > 5 ? " +" + (allTags.length - 5) : "");
       const tag = allTags.length ? '<span class="price" title="' + esc(allTags.join(" · ")) + '">' + esc(brief) + "</span>" : "";
-      const delId = d.id != null ? d.id : d.name;
+      const key = d.id != null ? d.id : d.name;
       const mineBadge = d.is_mine ? '<span class="price" title="我的自建菜">我的</span>' : "";
       const incompleteBadge = d.tags_complete === 0 ? '<span class="price" title="简略添加，标签待补全">待补全</span>' : "";
+      const delBtn = d.is_mine
+        ? '<button class="del" data-id="' + esc(key) + '" title="删除我的菜品">×</button>'
+        : "";
       return '<div class="row">'
         + '<span class="name">' + esc(d.name) + "</span>"
         + mineBadge + incompleteBadge + tag + price
-        + '<button class="del" data-id="' + esc(delId) + '" title="删除">×</button>'
+        + '<button class="edit" data-edit-id="' + esc(key) + '" title="编辑菜品">✎</button>'
+        + delBtn
         + "</div>";
     }).join("");
     return '<div class="group-title">' + esc(g) + "<span>" + groups[g].length + " 道</span></div>" + rows;
@@ -1699,6 +1922,8 @@ document.getElementById("pickBtn").addEventListener("click", pick);
 document.getElementById("addBtn").addEventListener("click", function () { addDish(false); });
 document.getElementById("suggestBtn").addEventListener("click", suggestTags);
 document.getElementById("suggestConfirmBtn").addEventListener("click", function () { addDish(true); });
+document.getElementById("addPanelClose").addEventListener("click", closeAddPanel);
+document.getElementById("openAddPanel").addEventListener("click", function () { openAddPanel(null); });
 document.getElementById("newMode").addEventListener("change", function () {
   updateAddModeUI();
   const box = document.getElementById("suggestBox");
@@ -1707,18 +1932,26 @@ document.getElementById("newMode").addEventListener("change", function () {
   if (confirmBtn) confirmBtn.hidden = true;
   setAddMsg("");
 });
-document.getElementById("includeMine").addEventListener("change", reloadIncludeMine);
 updateAddModeUI();
-document.getElementById("filter").addEventListener("input", renderList);
+document.getElementById("filter").addEventListener("input", function () { managePage = 1; renderList(); });
 ["filterCuisine", "filterType", "filterMeal"].forEach(function (id) {
-  document.getElementById(id).addEventListener("change", renderList);
+  document.getElementById(id).addEventListener("change", function () { managePage = 1; renderList(); });
 });
 document.getElementById("filterReset").addEventListener("click", function () {
   document.getElementById("filter").value = "";
   document.getElementById("filterCuisine").value = "";
   document.getElementById("filterType").value = "";
   document.getElementById("filterMeal").value = "";
+  managePage = 1;
   renderList();
+});
+document.getElementById("tabSystem").addEventListener("click", function () { manageTab = "system"; managePage = 1; setManageMsg(""); renderList(); });
+document.getElementById("tabMine").addEventListener("click", function () { manageTab = "mine"; managePage = 1; setManageMsg(""); renderList(); });
+document.getElementById("prevPage").addEventListener("click", function () {
+  if (managePage > 1) { managePage -= 1; renderList(); const l = document.getElementById("list"); if (l) l.scrollTop = 0; }
+});
+document.getElementById("nextPage").addEventListener("click", function () {
+  managePage += 1; renderList(); const l = document.getElementById("list"); if (l) l.scrollTop = 0;
 });
 document.getElementById("newName").addEventListener("keydown", function (e) {
   if (e.key === "Enter") addDish(false);
@@ -1727,6 +1960,13 @@ document.getElementById("newPrice").addEventListener("keydown", function (e) {
   if (e.key === "Enter") addDish(false);
 });
 document.getElementById("list").addEventListener("click", function (e) {
+  const editBtn = e.target.closest(".edit");
+  if (editBtn) {
+    const id = editBtn.getAttribute("data-edit-id");
+    const dish = state.dishes.find(function (d) { return dishKey(d) === String(id); });
+    if (dish) openAddPanel(dish);
+    return;
+  }
   const btn = e.target.closest(".del");
   if (btn) removeDish(btn.getAttribute("data-id"));
 });
@@ -1741,15 +1981,59 @@ document.getElementById("list").addEventListener("click", function (e) {
 });
 
 // 1. 写入：用户改了偏好 → 本地立即生效 + 异步同步后端（失败自动降级本地）
+function setProfileMsg(text, kind) {
+  const el = document.getElementById("profileMsg");
+  if (!el) return;
+  el.textContent = text || "";
+  el.className = "hint settings-msg" + (kind ? " " + kind : "");
+}
+
 function patchProfile(patch) {
   state.profile = { ...state.profile, ...patch };
   save();
+  setProfileMsg("已自动同步（可点「保存偏好」再确认）");
   store.updateProfile(patch).then(function (st) {
     applyState(st);   // 只同步状态，不回填 UI，避免打断输入
   }).catch(function (e) {
     console.warn("画像同步失败（已保存在本地）：", e && e.message);
   });
 }
+
+async function saveProfile() {
+  const btn = document.getElementById("profileSave");
+  if (btn && btn.disabled) return;
+  if (btn) btn.disabled = true;
+  setProfileMsg("正在保存…");
+  const p = state.profile || {};
+  const patch = {
+    hometown: p.hometown || "",
+    currentCity: p.currentCity || "",
+    cuisine: p.cuisine || "不限",
+    taste: Array.isArray(p.taste) ? p.taste : [],
+    goals: Array.isArray(p.goals) ? p.goals : [],
+    avoidHard: Array.isArray(p.avoidHard) ? p.avoidHard : [],
+    avoidSoft: Array.isArray(p.avoidSoft) ? p.avoidSoft : [],
+    budget: p.budget != null ? p.budget : null,
+    mood: p.mood || "平静",
+    headcount: p.headcount != null ? p.headcount : 1,
+    diningCompanions: Array.isArray(p.diningCompanions) ? p.diningCompanions : [],
+    portionSize: p.portionSize || "medium",
+    age: p.age != null ? p.age : null,
+    gender: p.gender != null ? p.gender : null,
+    meal_period: p.meal_period || null
+  };
+  try {
+    const st = await store.updateProfile(patch);
+    applyState(st);
+    renderAll();
+    setProfileMsg("偏好已保存 ✓", "ok");
+  } catch (e) {
+    setProfileMsg("保存失败：" + (e && e.message ? e.message : e), "err");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+document.getElementById("profileSave").addEventListener("click", saveProfile);
 
 function bindProfileSelect(id, key, transform) {
   const el = document.getElementById(id);
@@ -1828,6 +2112,19 @@ function appendChat(role, text, badgeText) {
 function appendChatCards(top, explore) {
   const log = document.getElementById("chatLog");
   if (!log || typeof document.createElement !== "function") return;
+  const box = document.createElement("div");
+  box.className = "chat-rec-box";
+  const bar = document.createElement("div");
+  bar.className = "chat-rec-bar";
+  const label = document.createElement("span");
+  const total = (top || []).length + (explore ? 1 : 0);
+  label.textContent = "推荐已生成（共 " + total + " 道）";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "btn ghost small chat-rec-toggle";
+  toggle.textContent = "收起推荐 ▲";
+  bar.appendChild(label);
+  bar.appendChild(toggle);
   const wrap = document.createElement("div");
   wrap.className = "chat-cards";
   let html = (top || []).map(function (e, i) { return recCardHtml(e, i, false); }).join("");
@@ -1837,7 +2134,16 @@ function appendChatCards(top, explore) {
     const btn = e.target.closest("[data-dish]");
     if (btn) chooseDish(btn.getAttribute("data-dish"));
   });
-  log.appendChild(wrap);
+  let collapsed = false;
+  toggle.addEventListener("click", function () {
+    collapsed = !collapsed;
+    wrap.hidden = collapsed;
+    toggle.textContent = collapsed ? "展开推荐 ▼" : "收起推荐 ▲";
+    log.scrollTop = log.scrollHeight;
+  });
+  box.appendChild(bar);
+  box.appendChild(wrap);
+  log.appendChild(box);
   log.scrollTop = log.scrollHeight;
 }
 
@@ -1944,6 +2250,7 @@ function showView(name) {
     if (b && b.classList) b.classList.toggle("active", b.getAttribute("data-view") === name);
   });
   if (name === "settings") { loadSettings(); loadUsage(); loadCapabilities(); }
+  if (name === "manage") renderList();
 }
 
 function renderAvoidBanner() {

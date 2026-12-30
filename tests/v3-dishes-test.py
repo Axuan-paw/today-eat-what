@@ -318,7 +318,42 @@ def main() -> int:
                 f"get={st_g} put={st_p} del={st_d}",
             )
 
-            # 6) A 更新 tags_complete + 标签
+            # 5.b) 系统菜不可删除（只能查看/编辑）：登录用户与匿名都 403，且菜仍在
+        sys_id = list_a_sys[0]["id"] if list_a_sys else None
+        if sys_id is not None:
+            st_sys_del_a, _ = call(base_a, "DELETE", f"/api/dishes/{sys_id}", token=token_a)
+            st_sys_del_anon, _ = call(base_a, "DELETE", f"/api/dishes/{sys_id}")
+            st_sys_still, _ = call(base_a, "GET", f"/api/dishes/{sys_id}", token=token_a)
+            check(
+                "系统菜 DELETE -> 403（登录/匿名均不可删，菜仍存在）",
+                st_sys_del_a == 403 and st_sys_del_anon == 403 and st_sys_still == 200,
+                f"a={st_sys_del_a} anon={st_sys_del_anon} get={st_sys_still}",
+            )
+
+        # 5.c) 系统菜可编辑（PUT 局部更新）；不传 options 时保留原可调项，不清空
+        sys_with_opt = next((d for d in (list_a_sys or []) if d.get("options")), None)
+        if sys_with_opt is not None:
+            opt_names_before = [o.get("option_name") for o in sys_with_opt.get("options") or []]
+            st_sys_put, sys_put = call(
+                base_a, "PUT", f"/api/dishes/{sys_with_opt['id']}",
+                {"price": sys_with_opt.get("price"), "tags": sys_with_opt.get("tags") or [],
+                 "suitableMood": sys_with_opt.get("suitableMood") or [],
+                 "meal_tags": sys_with_opt.get("meal_tags") or []},
+                token=token_a,
+            )
+            opt_names_after = [o.get("option_name") for o in (sys_put or {}).get("options") or []] if isinstance(sys_put, dict) else []
+            st_sys_get_after, sys_after = call(base_a, "GET", f"/api/dishes/{sys_with_opt['id']}", token=token_a)
+            opt_names_after = [o.get("option_name") for o in (sys_after or {}).get("options") or []] if isinstance(sys_after, dict) else opt_names_after
+            check(
+                "系统菜 PUT 可局部编辑（价格/标签），不传 options 保留原可调项",
+                st_sys_put == 200 and st_sys_get_after == 200
+                and isinstance(sys_put, dict) and sys_put.get("is_mine") is False
+                and sys_put.get("owner_id") is None
+                and opt_names_after == opt_names_before and len(opt_names_after) > 0,
+                f"status={st_sys_put}/{st_sys_get_after} opts={len(opt_names_before)}->{len(opt_names_after)}",
+            )
+
+        # 6) A 更新 tags_complete + 标签
             st_u, updated = call(
                 base_a, "PUT", f"/api/dishes/{simple_id}",
                 {

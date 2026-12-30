@@ -371,5 +371,8 @@ def delete_dish(dish_id: int):
         row = cur.fetchone()
         if row is None or (row["owner_id"] is not None and row["owner_id"] != me):
             raise HTTPException(status_code=404, detail=f"菜品 {dish_id} 不存在")
+        if row["owner_id"] is None:
+            # 用户要求：系统菜品不可删除，只能查询/编辑；用户自建菜才可删
+            raise HTTPException(status_code=403, detail="系统菜品不可删除，只能查看或编辑")
         cur.execute("DELETE FROM dishes WHERE id = %s", (dish_id,))
         return {"ok": True, "id": dish_id, "name": row["name"]}
