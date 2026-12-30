@@ -72,7 +72,7 @@ def _as_int_id(value) -> int | None:
     return None
 
 
-def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int, dict]) -> dict:
+def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int, dict], pool_size: int | None = None) -> dict:
     """校验模型 JSON；不合法抛 ValueError（由上层回退规则）。"""
     if not isinstance(data, dict):
         raise ValueError("模型返回不是 JSON 对象")
@@ -133,12 +133,15 @@ def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int
         reply = "已为你挑好，看看合不合口味。"
 
     first = top_entries[0]
+    debug = {"score": first["score"], "hits": first["hits"], "tier": first["tier"]}
+    if pool_size is not None:
+        debug["pool_size"] = pool_size
     return {
         "dish": first["dish"],
         "reason": first["reason"],
         "source": "llm",
         "strategy": "exploit",
-        "debug": {"score": first["score"], "hits": first["hits"]},
+        "debug": debug,
         "top": top_entries,
         "explore": explore_entry,
         "reply": reply,
@@ -173,6 +176,7 @@ def chat_recommend(req: ChatIn):
     if not scored:
         return _empty_menu_response()
     opts = req.opts or {}
+    qualified_all = rules.qualified_scored(scored, profile)
     top_scored = rules.candidate_scored(
         scored,
         profile,
@@ -191,7 +195,7 @@ def chat_recommend(req: ChatIn):
     try:
         user_prompt = prompts.build_chat_user(message, profile, candidates)
         data = llm.complete_json(prompts.SYSTEM_CHAT, user_prompt, meta={"candidates": candidates})
-        result = _parse_llm_result(data, cand_map, score_map)
+        result = _parse_llm_result(data, cand_map, score_map, pool_size=len(qualified_all))
         from .. import settings
 
         result["model"] = settings.get_llm_runtime().get("model") or None

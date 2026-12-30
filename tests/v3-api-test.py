@@ -207,6 +207,14 @@ def main() -> int:
             and isinstance(chat1.get("dish"), dict) and chat1["dish"].get("name") in dish_names,
             f"source={chat1.get('source') if isinstance(chat1, dict) else '?'} top={len(top1) if isinstance(top1, list) else '?'}",
         )
+        dbg1 = chat1.get("debug") if isinstance(chat1, dict) and isinstance(chat1.get("debug"), dict) else {}
+        check(
+            "chat/recommend（llm）debug 与 top[0] 对齐且含 tier/pool_size",
+            ok_top and isinstance(dbg1.get("tier"), str) and isinstance(dbg1.get("pool_size"), int)
+            and dbg1.get("pool_size") >= 1 and isinstance(chat1.get("dish"), dict)
+            and chat1["dish"].get("name") == top1[0]["dish"].get("name"),
+            f"debug={dbg1}",
+        )
 
         # ---------- 5. 用户自建菜（匿名=默认用户也可建） ----------
         st, mine, _ = call("POST", "/api/dishes", {

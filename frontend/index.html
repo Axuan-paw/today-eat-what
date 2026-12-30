@@ -309,7 +309,7 @@
       <div class="chat-input-row">
         <button class="icon-btn" id="visionBtn" title="上传外卖截图识别">📷</button>
         <input type="file" id="visionFile" accept="image/*" hidden />
-        <input type="text" id="chatInput" placeholder="例如：两个人吃，想清淡一点，预算 40…" />
+        <input type="text" id="chatInput" maxlength="500" placeholder="例如：两个人吃，想清淡一点，预算 40…" />
         <button class="btn primary" id="chatSend">发送</button>
       </div>
       <div class="mini-note">模型不可用或超时会自动退回规则推荐；对话原文不会保存到数据库。</div>
@@ -1411,7 +1411,9 @@ function recommendationInsufficientInfo(r, recentShown, poolSize) {
   const recent = recentShown || [];
   const repeated = names.filter(function (n) { return recent.indexOf(n) >= 0; });
   const pool = (typeof poolSize === "number") ? poolSize : null;
-  const tooSmall = (pool != null && pool < 4) || names.length < 3;
+  // 只有明确知道合格池不足 4 道，或返回的菜与最近展示重合时才提示；
+  // 模型按契约只返回 1~2 张卡（top 1~3）不算「菜品不足」。
+  const tooSmall = (pool != null && pool < 4);
   return {
     insufficient: repeated.length > 0 || tooSmall,
     repeatedCount: repeated.length,
@@ -2323,6 +2325,8 @@ function appendChatCards(top, explore) {
 async function sendChat() {
   const input = document.getElementById("chatInput");
   const sendBtn = document.getElementById("chatSend");
+  // 发送中禁止再次触发（Enter / 场景词 / 截图确认共用此入口），避免并发重复请求
+  if (sendBtn && sendBtn.disabled) return;
   const text = ((input && input.value) || "").trim();
   if (!text) return;
   const recentBefore = loadRecentShown();
@@ -2603,7 +2607,7 @@ async function loadSettings() {
     const vKeyEl = document.getElementById("setVisionApiKey");
     if (vKeyEl) {
       vKeyEl.value = "";
-      vKeyEl.placeholder = s.vision_api_key_set ? "已设置（留空表示不修改/复用文本 Key）" : "未设置（留空复用文本 Key）";
+      vKeyEl.placeholder = s.vision_api_key_set ? "已设置（留空表示不修改）" : "未设置（留空复用文本 Key）";
     }
     setSettingsMsg("");
   } catch (e) {
@@ -2635,7 +2639,7 @@ async function saveSettings() {
     const vKeyEl = document.getElementById("setVisionApiKey");
     if (vKeyEl) {
       vKeyEl.value = "";
-      vKeyEl.placeholder = s.vision_api_key_set ? "已设置（留空表示不修改/复用文本 Key）" : "未设置（留空复用文本 Key）";
+      vKeyEl.placeholder = s.vision_api_key_set ? "已设置（留空表示不修改）" : "未设置（留空复用文本 Key）";
     }
     setSettingsMsg("已保存 ✓（API Key 只存在后端 .env，不会回显）", "ok");
   } catch (e) {

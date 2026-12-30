@@ -235,7 +235,11 @@ def push_history(item: HistoryIn):
     name = item.name.strip()
     with db.cursor(commit=True) as cur:
         user_id = _current_user_id(cur)
-        cur.execute("SELECT id FROM dishes WHERE name = %s", (name,))
+        # 菜品隔离：只能记「系统菜」或「自己的菜」；不能借历史记录探测/写入他人自建菜名
+        cur.execute(
+            "SELECT id FROM dishes WHERE name = %s AND (owner_id IS NULL OR owner_id = %s)",
+            (name, user_id),
+        )
         row = cur.fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail=f"找不到菜品「{name}」")

@@ -317,6 +317,14 @@ def main() -> int:
                 st_g == 404 and st_p == 404 and st_d == 404,
                 f"get={st_g} put={st_p} del={st_d}",
             )
+            st_hb, _ = call(base_a, "POST", "/api/history", {"name": name_simple}, token=token_b)
+            st_ha, ha_r = call(base_a, "POST", "/api/history", {"name": name_simple}, token=token_a)
+            check(
+                "历史隔离：B 不能把 A 的自建菜写进历史（404）；A 可以（200）",
+                st_hb == 404 and st_ha == 200 and isinstance(ha_r, dict)
+                and name_simple in (ha_r.get("history") or []),
+                f"b={st_hb} a={st_ha}",
+            )
 
             # 5.b) 系统菜不可删除（只能查看/编辑）：登录用户与匿名都 403，且菜仍在
         sys_id = list_a_sys[0]["id"] if list_a_sys else None
