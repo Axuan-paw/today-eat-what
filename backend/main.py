@@ -7,8 +7,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers import dishes, profile, recommend
+from app.routers import settings as settings_router
+from app.routers import system as system_router
 
-app = FastAPI(title="今天吃什么 API", version="2.0")
+app = FastAPI(title="今天吃什么 API", version="3.0")
 
 # 前端本地静态服务（python -m http.server 5173）的来源
 app.add_middleware(
@@ -21,6 +23,8 @@ app.add_middleware(
 app.include_router(dishes.router)
 app.include_router(profile.router)
 app.include_router(recommend.router)
+app.include_router(settings_router.router)
+app.include_router(system_router.router)
 
 
 @app.get("/")

@@ -70,11 +70,15 @@ CREATE TABLE dishes (
   spicy       TINYINT NOT NULL DEFAULT 0 COMMENT '基础辣度 0-5，不辣的菜为 0（决策 2）',
   heaviness   VARCHAR(10) COMMENT '轻重：light|medium|heavy',
   serving     VARCHAR(10) DEFAULT 'single' COMMENT 'single|share，默认 single',
+  owner_id    INT NULL COMMENT 'NULL=系统菜；非空=用户自建菜（V3.0）',
+  tags_complete TINYINT NOT NULL DEFAULT 1 COMMENT '1=标签完整；0=简略待补全（V3.0）',
   created_at  DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   UNIQUE KEY uk_dishes_name (name),
+  KEY idx_dishes_owner (owner_id),
   CONSTRAINT chk_dishes_spicy     CHECK (spicy BETWEEN 0 AND 5),
   CONSTRAINT chk_dishes_heaviness CHECK (heaviness IN ('light','medium','heavy')),
-  CONSTRAINT chk_dishes_serving   CHECK (serving IN ('single','share'))
+  CONSTRAINT chk_dishes_serving   CHECK (serving IN ('single','share')),
+  CONSTRAINT fk_dishes_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='菜品表';
 
 
