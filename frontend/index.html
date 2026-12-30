@@ -413,6 +413,12 @@
       </div>
       <div class="card">
         <div class="form-grid">
+          <label class="field"><span>添加方式</span>
+            <select id="newMode" class="mini" title="简略：只填基础信息，可让模型补全；详细：手工填全量标签">
+              <option value="simple" selected>简略（菜名 + 菜系 + 类型 + 价格，可让模型补全标签）</option>
+              <option value="detailed">详细（填写完整标签与数值字段）</option>
+            </select>
+          </label>
           <label class="field"><span>菜名</span>
             <input type="text" id="newName" placeholder="如：红烧肉" />
           </label>
@@ -426,21 +432,78 @@
                 <option value="东南亚">东南亚</option>
               </select>
             </label>
-            <label class="field"><span>价格（元）</span>
-              <input type="number" id="newPrice" placeholder="如：22" />
+            <label class="field"><span>类型</span>
+              <select id="newType" class="mini" title="类型（可不填，补全默认家常菜）">
+                <option value="">-- 类型（可不填） --</option>
+                <option value="饭">饭</option><option value="面">面</option><option value="粉">粉</option>
+                <option value="汤">汤</option><option value="炸物">炸物</option><option value="轻食">轻食</option>
+                <option value="粥">粥</option><option value="小食">小食</option><option value="家常菜">家常菜</option>
+                <option value="烧烤">烧烤</option><option value="火锅">火锅</option><option value="甜品">甜品</option>
+                <option value="饮品">饮品</option><option value="饼">饼</option><option value="凉菜">凉菜</option>
+              </select>
             </label>
           </div>
-          <label class="field"><span>口味 / 类型 / 健康标签</span>
-            <input type="text" id="newTags" list="tagOptions" placeholder="如：清淡,家常菜,低脂（可不填）" />
+          <label class="field"><span>价格（元）</span>
+            <input type="number" id="newPrice" placeholder="如：22" />
           </label>
-          <label class="field"><span>食材 / 忌口标签</span>
-            <input type="text" id="newIngredients" list="ingredientOptions" placeholder="如：香菜,鸡蛋,猪肉（可不填）" />
-          </label>
-          <button class="btn primary" id="addBtn">添加菜品</button>
+          <div id="addSimpleActions" class="row-actions">
+            <button class="btn ghost" id="suggestBtn" type="button">✨ 让模型补全标签</button>
+          </div>
+          <div id="suggestBox" class="hint" hidden></div>
+          <div id="addDetailFields">
+            <div class="form-grid">
+              <label class="field"><span>口味 / 类型 / 健康标签</span>
+                <input type="text" id="newTags" list="tagOptions" placeholder="如：清淡,家常菜,低脂（可不填）" />
+              </label>
+              <label class="field"><span>食材 / 忌口标签</span>
+                <input type="text" id="newIngredients" list="ingredientOptions" placeholder="如：香菜,鸡蛋,猪肉（可不填）" />
+              </label>
+              <div class="row2">
+                <label class="field"><span>心情标签（逗号分隔）</span>
+                  <input type="text" id="newMood" list="moodOptions" placeholder="如：开心,想犒劳自己" />
+                </label>
+                <label class="field"><span>时段标签（逗号分隔）</span>
+                  <input type="text" id="newMeal" list="mealOptions" placeholder="如：午餐,晚餐" />
+                </label>
+              </div>
+              <div class="row2">
+                <label class="field"><span>热量（kcal）</span>
+                  <input type="number" id="newCalories" placeholder="如：520" />
+                </label>
+                <label class="field"><span>辣度（0-5）</span>
+                  <input type="number" id="newSpicy" min="0" max="5" placeholder="0-5" />
+                </label>
+              </div>
+              <div class="row2">
+                <label class="field"><span>轻重</span>
+                  <select id="newHeaviness" class="mini">
+                    <option value="">-- 不设置（默认 medium） --</option>
+                    <option value="light">light（清淡）</option>
+                    <option value="medium">medium（适中）</option>
+                    <option value="heavy">heavy（重口重油）</option>
+                  </select>
+                </label>
+                <label class="field"><span>份量</span>
+                  <select id="newServing" class="mini">
+                    <option value="single">single（单人份）</option>
+                    <option value="share">share（可分享）</option>
+                  </select>
+                </label>
+              </div>
+              <label class="field"><span>备注（可选，给模型补全参考）</span>
+                <input type="text" id="newNote" placeholder="如：少油少盐 / 大份" />
+              </label>
+            </div>
+          </div>
+          <div class="row-actions">
+            <button class="btn primary" id="addBtn" type="button">添加菜品</button>
+            <button class="btn ghost" id="suggestConfirmBtn" type="button" hidden>确认补全并添加</button>
+          </div>
+          <div class="hint settings-msg" id="addMsg"></div>
         </div>
         <div class="hint">
-          菜系用上面的下拉选；<b>口味/类型/健康</b> 与 <b>食材/忌口</b> 分开填（逗号分隔）。
-          词表外的标签后端会拒绝（防数据变脏）。简略 / 详细标签与模型补全在下一步接入。
+          <b>简略</b>只填菜名 + 菜系 + 类型 + 价格，保存为待补全（tags_complete=0）；点「让模型补全标签」会按规则库补全并展示建议，可修改后点「确认补全并添加」（tags_complete=1）。模型不可用时仍可按简略添加，不阻塞。
+          <b>详细</b>直接显示全量字段，手工填标签（词表外的标签后端会拒绝）。
         </div>
         <datalist id="tagOptions">
           <option value="川味"></option><option value="重口"></option><option value="清淡"></option>
@@ -458,6 +521,14 @@
           <option value="葱"></option><option value="蒜"></option><option value="姜"></option><option value="萝卜"></option>
           <option value="芹菜"></option><option value="韭菜"></option><option value="香菇"></option><option value="青椒"></option>
           <option value="洋葱"></option>
+        </datalist>
+        <datalist id="moodOptions">
+          <option value="低落"></option><option value="想解压"></option><option value="没胃口"></option>
+          <option value="想犒劳自己"></option><option value="开心"></option><option value="平静"></option><option value="疲惫"></option>
+        </datalist>
+        <datalist id="mealOptions">
+          <option value="早餐"></option><option value="午餐"></option><option value="晚餐"></option>
+          <option value="下午茶"></option><option value="夜宵"></option>
         </datalist>
       </div>
     </section>
@@ -492,6 +563,9 @@
             <option value="下午茶">下午茶</option><option value="夜宵">夜宵</option>
           </select>
           <button class="btn ghost" id="filterReset" type="button">重置</button>
+        </div>
+        <div class="meta" style="margin-top:8px;margin-bottom:6px;">
+          <label><input type="checkbox" id="includeMine" checked /> 包含我的自建菜（取消勾选只看系统菜）</label>
         </div>
         <div class="meta">显示 <span id="shownCount">0</span> / <span id="totalCount">0</span> 道 · 按类型分组</div>
         <div class="list" id="list"></div>
@@ -646,9 +720,11 @@ const DEFAULT_PROFILE = {
 let state = load();
 let rolling = false;
 let apiOnline = false;   // 最近一次与后端的交互是否成功
+let dishesIncludeMine = true; // V3.0 M3-f：GET /api/dishes?include_mine=1|0（默认包含我的自建菜）
 
 function upgradeDish(oldDish){
   return {
+    id: oldDish.id ?? null,
     name: oldDish.name,
     tags: oldDish.tags || [],
     price: oldDish.price ?? null, // 0 元也能被正确保留
@@ -657,7 +733,12 @@ function upgradeDish(oldDish){
     spicy: oldDish.spicy != null ? oldDish.spicy : null,
     heaviness: oldDish.heaviness || "medium",
     suitableMood: oldDish.suitableMood || [],
-    serving: oldDish.serving || "single"
+    serving: oldDish.serving || "single",
+    meal_tags: oldDish.meal_tags || [],
+    options: oldDish.options || [],
+    owner_id: oldDish.owner_id ?? null,
+    is_mine: !!oldDish.is_mine,
+    tags_complete: oldDish.tags_complete != null ? oldDish.tags_complete : (oldDish.mode === "simple" ? 0 : 1)
   };
 }
 
@@ -764,7 +845,10 @@ function apiDishToFrontend(d) {
     suitableMood: d.suitableMood || [],
     serving: d.serving,
     meal_tags: d.meal_tags || [],
-    options: d.options || []
+    options: d.options || [],
+    owner_id: d.owner_id ?? null,
+    is_mine: !!d.is_mine,
+    tags_complete: d.tags_complete != null ? d.tags_complete : 1
   };
 }
 
@@ -782,7 +866,9 @@ const LocalStore = {
   async save(st) { try { localStorage.setItem(stateStorageKey(), JSON.stringify(st)); } catch (e) {} },
   async addDish(dish) {
     const st = load();
-    st.dishes.push(upgradeDish(dish));
+    const d = upgradeDish(dish);
+    d.is_mine = true;
+    st.dishes.push(d);
     await this.save(st);
     return st;
   },
@@ -843,9 +929,9 @@ const ApiStore = {
       clearTimeout(timer);
     }
   },
-  async load() {
+  async load(includeMine = dishesIncludeMine) {
     const results = await Promise.all([
-      this._request("/api/dishes"),
+      this._request("/api/dishes?include_mine=" + (includeMine ? 1 : 0)),
       this._request("/api/profile"),
       this._request("/api/history")
     ]);
@@ -877,9 +963,9 @@ const ApiStore = {
 };
 
 const store = {
-  async load() {
+  async load(includeMine = dishesIncludeMine) {
     try {
-      const st = await ApiStore.load();
+      const st = await ApiStore.load(includeMine);
       apiOnline = true;
       await LocalStore.save(st);   // 缓存一份：后端不可用时本地仍能读到同一批菜
       return st;
@@ -1291,30 +1377,192 @@ function chooseDish(name) {
     });
 }
 
-async function addDish() {
+function splitTagList(v) {
+  return String(v || "").split(/[,，\s]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+}
+
+function dedupeList(arr) {
+  const out = [];
+  arr.forEach(function (x) { if (x && out.indexOf(x) < 0) out.push(x); });
+  return out;
+}
+
+function setAddMsg(text) {
+  const el = document.getElementById("addMsg");
+  if (el) el.textContent = text || "";
+}
+
+function updateAddModeUI() {
+  const modeEl = document.getElementById("newMode");
+  const mode = (modeEl && modeEl.value) || "simple";
+  const detail = document.getElementById("addDetailFields");
+  const simpleActions = document.getElementById("addSimpleActions");
+  if (detail) detail.hidden = mode !== "detailed";
+  if (simpleActions) simpleActions.hidden = mode !== "simple";
+}
+
+function resetAddForm() {
+  ["newName", "newTags", "newIngredients", "newPrice", "newMood", "newMeal",
+   "newCalories", "newSpicy", "newNote"].forEach(function (id) {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  const cuisineEl = document.getElementById("newCuisine");
+  if (cuisineEl) cuisineEl.value = "其他";
+  const typeEl = document.getElementById("newType");
+  if (typeEl) typeEl.value = "";
+  const heavEl = document.getElementById("newHeaviness");
+  if (heavEl) heavEl.value = "";
+  const servEl = document.getElementById("newServing");
+  if (servEl) servEl.value = "single";
+  const modeEl = document.getElementById("newMode");
+  if (modeEl) modeEl.value = "simple";
+  const box = document.getElementById("suggestBox");
+  if (box) { box.hidden = true; box.textContent = ""; }
+  const confirm = document.getElementById("suggestConfirmBtn");
+  if (confirm) confirm.hidden = true;
+  updateAddModeUI();
+}
+
+async function suggestTags() {
+  const nameEl = document.getElementById("newName");
+  const name = ((nameEl && nameEl.value) || "").trim();
+  if (!name) { if (nameEl) nameEl.focus(); return; }
+  const cuisineEl = document.getElementById("newCuisine");
+  const typeEl = document.getElementById("newType");
+  const priceEl = document.getElementById("newPrice");
+  const noteEl = document.getElementById("newNote");
+  const priceNum = Number(priceEl && priceEl.value);
+  const price = isFinite(priceNum) && priceNum > 0 ? priceNum : null;
+  const known = dedupeList([]
+    .concat(splitTagList(document.getElementById("newTags") && document.getElementById("newTags").value))
+    .concat(splitTagList(document.getElementById("newIngredients") && document.getElementById("newIngredients").value))
+    .concat(splitTagList(document.getElementById("newMood") && document.getElementById("newMood").value))
+    .concat(splitTagList(document.getElementById("newMeal") && document.getElementById("newMeal").value))
+    .concat((typeEl && typeEl.value) ? [typeEl.value] : []));
+
+  const box = document.getElementById("suggestBox");
+  const confirmBtn = document.getElementById("suggestConfirmBtn");
+  const suggestBtn = document.getElementById("suggestBtn");
+  if (confirmBtn) confirmBtn.hidden = true;
+  if (box) { box.hidden = false; box.textContent = "正在请求模型补全标签…"; }
+  setAddMsg("正在请求模型补全标签…");
+  if (suggestBtn) suggestBtn.disabled = true;
+  try {
+    const res = await ApiStore._request("/api/dishes/suggest-tags", {
+      method: "POST",
+      body: JSON.stringify({
+        name: name,
+        cuisine: (cuisineEl && cuisineEl.value) || null,
+        type: (typeEl && typeEl.value) || null,
+        price: price,
+        known_tags: known,
+        note: ((noteEl && noteEl.value) || "").trim() || null
+      })
+    }, 45000);
+    const suggestion = res && res.suggestion;
+    if (!suggestion || typeof suggestion !== "object") throw new Error("补全接口返回结构不正确");
+    if (res.source !== "llm") {
+      if (box) box.textContent = "暂时无法补全（模型不可用/超时/限流），先按简略添加即可；已保留你填的菜系、类型与价格，保存时 tags_complete=0。";
+      setAddMsg("暂时无法补全，先按简略添加");
+      return;
+    }
+    if (suggestion.cuisine && cuisineEl) cuisineEl.value = suggestion.cuisine;
+    if (suggestion.type && typeEl) typeEl.value = suggestion.type;
+    const tagsEl = document.getElementById("newTags");
+    const ingEl = document.getElementById("newIngredients");
+    const moodEl = document.getElementById("newMood");
+    const mealEl = document.getElementById("newMeal");
+    const calEl = document.getElementById("newCalories");
+    const spicyEl = document.getElementById("newSpicy");
+    const heavEl = document.getElementById("newHeaviness");
+    const servEl = document.getElementById("newServing");
+    if (tagsEl) tagsEl.value = dedupeList([].concat(suggestion.taste || []).concat(suggestion.health || [])).join(",");
+    if (ingEl) ingEl.value = (suggestion.ingredient || []).join(",");
+    if (moodEl) moodEl.value = (suggestion.mood || []).join(",");
+    if (mealEl) mealEl.value = (suggestion.meal || []).join(",");
+    if (calEl) calEl.value = suggestion.calories != null ? suggestion.calories : "";
+    if (spicyEl) spicyEl.value = suggestion.spicy != null ? suggestion.spicy : "";
+    if (heavEl) heavEl.value = suggestion.heaviness || "";
+    if (servEl) servEl.value = suggestion.serving || "single";
+    const modeEl = document.getElementById("newMode");
+    if (modeEl) modeEl.value = "detailed";
+    updateAddModeUI();
+    if (box) {
+      box.textContent = "模型补全建议（来源：llm，可修改）：菜系 " + (suggestion.cuisine || "-")
+        + " · 类型 " + (suggestion.type || "-")
+        + " · 口味/健康 " + dedupeList([].concat(suggestion.taste || []).concat(suggestion.health || [])).join("/")
+        + " · 心情 " + (suggestion.mood || []).join("/")
+        + " · 时段 " + (suggestion.meal || []).join("/")
+        + " · 食材 " + ((suggestion.ingredient || []).join("/") || "-")
+        + " · 热量 " + (suggestion.calories != null ? suggestion.calories + "kcal" : "-")
+        + " · 辣度 " + (suggestion.spicy != null ? suggestion.spicy : "-")
+        + " · 轻重 " + (suggestion.heaviness || "-")
+        + " · 份量 " + (suggestion.serving || "-");
+    }
+    if (confirmBtn) confirmBtn.hidden = false;
+    setAddMsg("补全完成，可修改上方字段后点「确认补全并添加」");
+  } catch (e) {
+    const msg = e && e.message ? e.message : String(e);
+    if (box) box.textContent = "暂时无法补全（" + msg + "），先按简略添加即可。";
+    setAddMsg("暂时无法补全，先按简略添加");
+  } finally {
+    if (suggestBtn) suggestBtn.disabled = false;
+  }
+}
+
+async function addDish(forceDetailed) {
+  const detailed = forceDetailed === true;
   const nameEl = document.getElementById("newName");
   const tagsEl = document.getElementById("newTags");
   const ingEl = document.getElementById("newIngredients");
   const priceEl = document.getElementById("newPrice");
-  const name = nameEl.value.trim();
-  if (!name) { nameEl.focus(); return; }
+  const modeEl = document.getElementById("newMode");
+  const typeEl = document.getElementById("newType");
+  const name = ((nameEl && nameEl.value) || "").trim();
+  if (!name) { if (nameEl) nameEl.focus(); return; }
   if (state.dishes.some(function (d) { return d.name === name; })) {
     alert("已经有这道菜了");
     return;
   }
-  const tags = tagsEl.value.split(/[,，\s]+/).filter(Boolean);
-  const ingredients = ingEl ? ingEl.value.split(/[,，\s]+/).filter(Boolean) : [];
-  const price = Number(priceEl.value);
+  const mode = detailed ? "detailed" : (((modeEl && modeEl.value) || "simple") === "detailed" ? "detailed" : "simple");
+  const priceNum = Number(priceEl && priceEl.value);
+  const price = isFinite(priceNum) && priceNum > 0 ? priceNum : null;
   const cuisineEl = document.getElementById("newCuisine");
   const cuisine = (cuisineEl && cuisineEl.value) || "其他";
-  const dish = upgradeDish({ name: name, tags: tags.concat(ingredients), price: isFinite(price) && price > 0 ? price : null, cuisine: cuisine });
+  const typeVal = ((typeEl && typeEl.value) || "").trim();
+  const dish = { name: name, price: price, cuisine: cuisine, mode: mode, tags: [] };
+
+  if (mode === "simple") {
+    // 简略：只保存基础信息 + 可选类型；标签完整度 tags_complete=0
+    dish.tags = typeVal ? [typeVal] : [];
+  } else {
+    const tags = splitTagList(tagsEl && tagsEl.value);
+    const ingredients = splitTagList(ingEl && ingEl.value);
+    if (typeVal) tags.push(typeVal);
+    dish.tags = dedupeList(tags.concat(ingredients));
+    const calEl = document.getElementById("newCalories");
+    const calNum = Number(calEl && calEl.value);
+    dish.calories = (calEl && calEl.value !== "" && isFinite(calNum) && calNum >= 0) ? Math.round(calNum) : null;
+    const spicyEl = document.getElementById("newSpicy");
+    const spicyNum = Number(spicyEl && spicyEl.value);
+    dish.spicy = (spicyEl && spicyEl.value !== "" && isFinite(spicyNum)) ? Math.max(0, Math.min(5, Math.round(spicyNum))) : null;
+    const heavEl = document.getElementById("newHeaviness");
+    dish.heaviness = (heavEl && heavEl.value) || null;
+    const servEl = document.getElementById("newServing");
+    dish.serving = (servEl && servEl.value) || "single";
+    dish.suitableMood = splitTagList(document.getElementById("newMood") && document.getElementById("newMood").value);
+    dish.meal_tags = splitTagList(document.getElementById("newMeal") && document.getElementById("newMeal").value);
+    dish.options = [];
+  }
+
   try {
     const st = await store.addDish(dish);
     applyState(st);
-    nameEl.value = ""; tagsEl.value = ""; if (ingEl) ingEl.value = ""; priceEl.value = "";
-    if (cuisineEl) cuisineEl.value = "其他";
+    resetAddForm();
+    setAddMsg(dishesIncludeMine ? "已添加 ✓" : "已添加 ✓（当前未勾选「包含我的自建菜」，可在菜品管理里勾选查看）");
     renderAll();
-    nameEl.focus();
+    if (nameEl) nameEl.focus();
   } catch (e) {
     // 业务错误（重名 409 / 未知标签 422 等）原样提示给界面
     const msg = e && e.message ? e.message : String(e);
@@ -1329,6 +1577,18 @@ async function addDish() {
       alert("添加失败：" + msg);
     }
   }
+}
+
+async function reloadIncludeMine() {
+  const cb = document.getElementById("includeMine");
+  dishesIncludeMine = cb ? !!cb.checked : true;
+  try {
+    const st = await store.load(dishesIncludeMine);
+    if (st) applyState(st);
+  } catch (e) {
+    console.warn("切换我的自建菜显示失败：", e && e.message);
+  }
+  renderAll();
 }
 
 async function removeDish(id) {
@@ -1414,9 +1674,11 @@ function renderList() {
       const brief = allTags.slice(0, 5).join(" · ") + (allTags.length > 5 ? " +" + (allTags.length - 5) : "");
       const tag = allTags.length ? '<span class="price" title="' + esc(allTags.join(" · ")) + '">' + esc(brief) + "</span>" : "";
       const delId = d.id != null ? d.id : d.name;
+      const mineBadge = d.is_mine ? '<span class="price" title="我的自建菜">我的</span>' : "";
+      const incompleteBadge = d.tags_complete === 0 ? '<span class="price" title="简略添加，标签待补全">待补全</span>' : "";
       return '<div class="row">'
         + '<span class="name">' + esc(d.name) + "</span>"
-        + tag + price
+        + mineBadge + incompleteBadge + tag + price
         + '<button class="del" data-id="' + esc(delId) + '" title="删除">×</button>'
         + "</div>";
     }).join("");
@@ -1434,7 +1696,19 @@ function renderHistory() {
 }
 
 document.getElementById("pickBtn").addEventListener("click", pick);
-document.getElementById("addBtn").addEventListener("click", addDish);
+document.getElementById("addBtn").addEventListener("click", function () { addDish(false); });
+document.getElementById("suggestBtn").addEventListener("click", suggestTags);
+document.getElementById("suggestConfirmBtn").addEventListener("click", function () { addDish(true); });
+document.getElementById("newMode").addEventListener("change", function () {
+  updateAddModeUI();
+  const box = document.getElementById("suggestBox");
+  if (box) { box.hidden = true; box.textContent = ""; }
+  const confirmBtn = document.getElementById("suggestConfirmBtn");
+  if (confirmBtn) confirmBtn.hidden = true;
+  setAddMsg("");
+});
+document.getElementById("includeMine").addEventListener("change", reloadIncludeMine);
+updateAddModeUI();
 document.getElementById("filter").addEventListener("input", renderList);
 ["filterCuisine", "filterType", "filterMeal"].forEach(function (id) {
   document.getElementById(id).addEventListener("change", renderList);
@@ -1447,10 +1721,10 @@ document.getElementById("filterReset").addEventListener("click", function () {
   renderList();
 });
 document.getElementById("newName").addEventListener("keydown", function (e) {
-  if (e.key === "Enter") addDish();
+  if (e.key === "Enter") addDish(false);
 });
 document.getElementById("newPrice").addEventListener("keydown", function (e) {
-  if (e.key === "Enter") addDish();
+  if (e.key === "Enter") addDish(false);
 });
 document.getElementById("list").addEventListener("click", function (e) {
   const btn = e.target.closest(".del");

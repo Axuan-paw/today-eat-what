@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from .. import db, rules
 from ..repo import fetch_dishes
+from .profile import _current_user_id
 
 router = APIRouter(prefix="/api/recommend", tags=["recommend"])
 
@@ -23,5 +24,6 @@ class RecommendRequest(BaseModel):
 @router.post("", summary="根据画像推荐一道菜（规则引擎）")
 def recommend(req: RecommendRequest):
     with db.cursor() as cur:
-        dishes = fetch_dishes(cur)
+        me = _current_user_id(cur)
+        dishes = fetch_dishes(cur, me=me, include_mine=True)
     return rules.recommend(req.profile, dishes, req.opts)

@@ -48,7 +48,8 @@ class DishBase(BaseModel):
 
 
 class DishCreate(DishBase):
-    pass
+    # V3.0 M3-f：simple=简略（tags_complete=0）；detailed=详细（tags_complete=1，默认兼容旧调用）
+    mode: Optional[str] = Field(default=None, pattern=r"^(simple|detailed)$")
 
 
 class DishUpdate(BaseModel):
@@ -65,6 +66,8 @@ class DishUpdate(BaseModel):
     meal_tags: Optional[list[str]] = None
     tags: Optional[list[str]] = None
     options: Optional[list[OptionIn]] = None
+    # V3.0 M3-f：允许更新标签完整度（0=简略，1=完整）
+    tags_complete: Optional[int] = Field(default=None, ge=0, le=1)
 
 
 class DishOut(BaseModel):
@@ -75,11 +78,25 @@ class DishOut(BaseModel):
     spicy: Optional[int] = None
     heaviness: Optional[str] = None
     serving: Optional[str] = None
+    owner_id: Optional[int] = None
+    is_mine: bool = False
+    tags_complete: int = 1
     cuisine: Optional[str] = None
     suitableMood: list[str] = Field(default_factory=list)
     meal_tags: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
     options: list[OptionOut] = Field(default_factory=list)
+
+
+class SuggestTagsIn(BaseModel):
+    """POST /api/dishes/suggest-tags 入参（docs/33 §4.4）。"""
+
+    name: str = Field(min_length=1, max_length=50)
+    cuisine: Optional[str] = Field(default=None, max_length=20)
+    type: Optional[str] = Field(default=None, max_length=20)
+    price: Optional[float] = Field(default=None, ge=0)
+    known_tags: list[str] = Field(default_factory=list)
+    note: Optional[str] = Field(default=None, max_length=200)
 
 
 class CompanionIn(BaseModel):

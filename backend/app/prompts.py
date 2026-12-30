@@ -117,3 +117,74 @@ def build_chat_user(message: str, profile: dict, candidates: list[dict]) -> str:
         f"{format_candidates(candidates)}\n\n"
         "请按 system 约定的 JSON 结构输出 3+1 推荐。"
     )
+
+
+# ---------------------------------------------------------------------------
+# V3.0 M3-f：菜品标签补全规则库（docs/32 §一~§三 的模型侧口径）
+# ---------------------------------------------------------------------------
+TAG_RULEBOOK = """你是「今天吃什么」项目的菜品标签补全助手。用户新加了一道菜，只提供了一部分信息（菜名、菜系、类型、价格等），你要根据菜名和已知信息，从下面固定的标签词表里选出合适的标签，并估计数值字段，让这道菜能被推荐引擎正确打分。
+
+只输出 JSON，不要输出解释文字。不确定时：列表给 []，数值给 null，绝不编造词表外的标签。
+
+【标签词表（只能从这里选，一个字都不能改）】
+- cuisine（菜系，单个）：川湘、江浙、粤式、北方、西北、日韩、西式、东北、云贵、东南亚、其他
+- type（类型，单个）：饭、面、粉、汤、炸物、轻食、粥、小食、家常菜、烧烤、火锅、甜品、饮品、饼、凉菜
+- taste（口味，可多个）：川味、重口、清淡、辣、酸甜、鲜、甜
+- health（健康，可多个，只从这 4 个里选）：高蛋白、油炸、低脂、蔬菜
+  - 注：减脂/增肌/控糖 是用户健康目标用词，不是菜品标签，不要输出
+- mood（心情，可多个）：低落、想解压、没胃口、想犒劳自己、开心、平静、疲惫
+- meal（时段，可多个）：早餐、午餐、晚餐、下午茶、夜宵
+- ingredient（食材/忌口，可多个）：花生、海鲜、牛羊肉、猪肉、鸡蛋、牛奶、香菜、内脏、葱、蒜、姜、萝卜、芹菜、韭菜、香菇、青椒、洋葱
+  - 只挂明确含有这些食材的；不确定就不挂（误挂会让忌口的人吃不到这道菜）
+
+【打分规则（决定标签怎么选才有用）】
+推荐引擎按下面规则给菜打分（命中越多分越高；硬忌口命中会直接剔除）：
+- 菜系匹配（用户偏好菜系 = 菜品菜系）+20（cuisine）
+- 目标「减脂」且热量 ≤ 400 kcal +25（calories）
+- 心情匹配（菜的 mood 含用户当前心情）+15（mood）
+- 口味含「辣」且辣度 ≥ 3 +15（taste、spicy）
+- 口味含「清淡」且辣度 ≤ 1 +15（taste、spicy）
+- 口味含「重口」且 heaviness = heavy +15（taste、heaviness）
+- 目标「增肌」且热量 ≥ 600、带「高蛋白」、不带「油炸」（且非 heavy）+20（calories、health、heaviness）
+- 目标「均衡」且不带「油炸」且非 heavy +10（health、heaviness）
+- 目标「控糖」且 heaviness = light +15（heaviness）
+- 价格 ≤ 用户预算 × 0.8 +15（price）
+- 本餐时段命中菜的 meal 标签 +15（meal）
+- 软忌口命中 0（只提示）（ingredient/菜名里的词）
+
+所以补全时：cuisine、type、taste、mood、meal 尽量给全（这几类直接决定能被哪些用户选中）；health、ingredient 有明确依据才填；calories、spicy、heaviness、serving 尽量估合理值。
+
+字段含义：
+- spicy：辣度 0~5（0=不辣，1=微辣，2~3=中辣，4~5=重辣）
+- heaviness：light（清淡）/ medium（适中）/ heavy（重口重油）
+- serving：single（单人份）/ share（可分享，如火锅/烧烤/大盘菜）
+- price：参考价（元，正数；用户给了就用用户的）
+- calories：估算热量（kcal，40~1500，按常见一份估）
+- options：只有明确可调时才给（如辣度、汤底、香菜、份量、酱汁），没有就给 []；每组选项 2~4 个值，第一个是默认值
+
+【输出 JSON 规格】
+{"cuisine": "川湘", "type": "家常菜", "taste": ["川味", "重口"], "health": ["高蛋白"], "mood": ["开心", "想犒劳自己"], "meal": ["午餐", "晚餐"], "ingredient": ["猪肉", "青椒"], "calories": 620, "spicy": 3, "heaviness": "medium", "serving": "single", "options": [{"option_name": "spicy_level", "option_value": "不辣/微辣/中辣"}]}
+
+硬约束：
+1. 所有标签必须逐字来自上面的词表（大小写、中文都照抄）；不能输出词表外的词。
+2. cuisine 恰好 1 个（不确定就 "其他"）；type 恰好 1 个（套不上就选最接近的）；taste 至少 1 个（尝不出就 ["清淡"] 或按菜系保守推断）；mood 至少 1 个；meal 至少 1 个（按常见用餐时段推断）。
+3. health 可空：油炸/高蛋白/低脂/蔬菜 只在有把握时给（油炸=炸/酥/脆皮类做法；高蛋白=肉/鱼/蛋/豆腐/奶类主料）。
+4. spicy 0~5 的整数或 null；calories 40~1500 的整数或 null；heaviness 只能是 light/medium/heavy；serving 只能是 single/share。
+5. 不编造菜名、不虚构食材；不确定 ingredient 就 []。
+6. 只输出 JSON 对象，不要 Markdown 代码块、不要任何解释文字。"""
+
+
+def build_suggest_tags_user(payload: dict) -> str:
+    """拼 suggest-tags 的 user prompt（只传菜品信息，不传用户隐私）。"""
+    known = payload.get("known_tags") or []
+    lines = [
+        f"【菜名】{payload.get('name', '')}",
+        f"【菜系】{payload.get('cuisine') or '（未填）'}",
+        f"【类型】{payload.get('type') or '（未填）'}",
+        f"【价格】{payload.get('price') if payload.get('price') is not None else '（未填）'}",
+        f"【已知标签】{'、'.join(known) if known else '（无）'}",
+    ]
+    if payload.get("note"):
+        lines.append(f"【备注】{payload['note']}")
+    lines.append("请按 system 的词表与规则输出标签补全 JSON。")
+    return "\n".join(lines)

@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from .. import db, llm, prompts, rules
 from ..repo import fetch_dishes
-from .profile import _get_profile
+from .profile import _current_user_id, _get_profile
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
@@ -148,7 +148,8 @@ def chat_recommend(req: ChatIn):
 
     with db.cursor() as cur:
         profile = _get_profile(cur)
-        dishes = fetch_dishes(cur)
+        me = _current_user_id(cur)
+        dishes = fetch_dishes(cur, me=me, include_mine=True)
 
     # 1) 规则预筛（与 rules.recommend 同口径：硬忌口/菜系/预算；空则放宽预算）
     avoid = rules.merge_avoid(profile)
