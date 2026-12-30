@@ -58,7 +58,24 @@ def _validate_image(image_base64: str, mime: str) -> tuple[bytes, str]:
         raise HTTPException(status_code=400, detail="图片内容为空")
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail="图片不能超过 5MB，请压缩后再上传")
+    if not _looks_like_image(data):
+        raise HTTPException(status_code=400, detail="图片内容不是支持的格式（支持 PNG/JPEG/WebP/GIF/BMP）")
     return data, raw
+
+
+def _looks_like_image(data: bytes) -> bool:
+    """按文件头校验常见图片格式，避免把改了 mime 的任意文本当图片发给视觉模型。"""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return True
+    if data.startswith(b"\xff\xd8\xff"):
+        return True
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return True
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return True
+    if data.startswith(b"BM"):
+        return True
+    return False
 
 
 def _clean_price(value: Any) -> float | None:
