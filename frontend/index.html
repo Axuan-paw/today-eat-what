@@ -78,7 +78,10 @@
     background: var(--ok); color: #052e16;
   }
   .btn.ghost { background: var(--card2); color: var(--muted); }
-  .list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
+  .list { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow-y: auto; }
+  .group-title { margin: 10px 2px 2px; font-size: 12px; color: var(--accent); font-weight: 600; letter-spacing: 1px; }
+  .group-title span { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  select.mini { flex: 1; min-width: 90px; background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: 10px; padding: 8px 10px; font-size: 13px; }
   .row {
     display: flex; align-items: center; gap: 10px;
     background: var(--card2); border-radius: 10px; padding: 9px 12px; font-size: 14px;
@@ -135,6 +138,10 @@
       <option value="西北">西北</option>
       <option value="日韩">日韩</option>
       <option value="西式">西式</option>
+      <option value="东北">东北</option>
+      <option value="云贵">云贵</option>
+      <option value="东南亚">东南亚</option>
+      <option value="其他">其他</option>
     </select>
   </div>
 
@@ -214,18 +221,50 @@
     <datalist id="tagOptions">
       <option value="川湘"></option><option value="北方"></option><option value="西北"></option>
       <option value="西式"></option><option value="日韩"></option><option value="江浙"></option>
-      <option value="粤式"></option><option value="其他"></option>
-      <option value="川味"></option><option value="重口"></option><option value="清淡"></option><option value="辣"></option>
+      <option value="粤式"></option><option value="东北"></option><option value="云贵"></option>
+      <option value="东南亚"></option><option value="其他"></option>
+      <option value="川味"></option><option value="重口"></option><option value="清淡"></option>
+      <option value="辣"></option><option value="酸甜"></option><option value="鲜"></option><option value="甜"></option>
       <option value="饭"></option><option value="面"></option><option value="粉"></option><option value="汤"></option>
       <option value="炸物"></option><option value="轻食"></option><option value="粥"></option>
-      <option value="小食"></option><option value="家常菜"></option>
+      <option value="小食"></option><option value="家常菜"></option><option value="烧烤"></option>
+      <option value="火锅"></option><option value="甜品"></option><option value="饮品"></option>
+      <option value="饼"></option><option value="凉菜"></option>
       <option value="高蛋白"></option><option value="油炸"></option><option value="低脂"></option><option value="蔬菜"></option>
     </datalist>
     <div style="color:#94a3b8; font-size:12px; margin-bottom:10px;">
-      标签只能用词表里的词（逗号分隔）：菜系 川湘/北方/西北/西式/日韩/江浙/粤式/其他 ·
-      口味 川味/重口/清淡/辣 · 类型 饭/面/粉/汤/炸物/轻食/粥/小食/家常菜 · 健康 高蛋白/油炸/低脂/蔬菜
+      标签只能用词表里的词（逗号分隔）：菜系 川湘/北方/西北/西式/日韩/江浙/粤式/东北/云贵/东南亚/其他 ·
+      口味 川味/重口/清淡/辣/酸甜/鲜/甜 · 类型 饭/面/粉/汤/炸物/轻食/粥/小食/家常菜/烧烤/火锅/甜品/饮品/饼/凉菜 ·
+      健康 高蛋白/油炸/低脂/蔬菜
     </div>
-    <input type="text" id="filter" placeholder="搜索…" style="width:100%;margin-bottom:12px" />
+    <input type="text" id="filter" placeholder="搜索菜名 / 标签…" style="width:100%;margin-bottom:8px" />
+    <!-- 按标签筛选（菜系 / 类型 / 时段三选一或组合） -->
+    <div class="add-row" style="margin-bottom:8px">
+      <select id="filterCuisine" class="mini" title="按菜系筛选">
+        <option value="">全部菜系</option>
+        <option value="川湘">川湘</option><option value="北方">北方</option><option value="西北">西北</option>
+        <option value="江浙">江浙</option><option value="粤式">粤式</option><option value="东北">东北</option>
+        <option value="云贵">云贵</option><option value="日韩">日韩</option><option value="西式">西式</option>
+        <option value="东南亚">东南亚</option><option value="其他">其他</option>
+      </select>
+      <select id="filterType" class="mini" title="按类型筛选">
+        <option value="">全部类型</option>
+        <option value="饭">饭</option><option value="面">面</option><option value="粉">粉</option>
+        <option value="汤">汤</option><option value="炸物">炸物</option><option value="轻食">轻食</option>
+        <option value="粥">粥</option><option value="小食">小食</option><option value="家常菜">家常菜</option>
+        <option value="烧烤">烧烤</option><option value="火锅">火锅</option><option value="甜品">甜品</option>
+        <option value="饮品">饮品</option><option value="饼">饼</option><option value="凉菜">凉菜</option>
+      </select>
+      <select id="filterMeal" class="mini" title="按用餐时段筛选">
+        <option value="">全部时段</option>
+        <option value="早餐">早餐</option><option value="午餐">午餐</option><option value="晚餐">晚餐</option>
+        <option value="下午茶">下午茶</option><option value="夜宵">夜宵</option>
+      </select>
+      <button class="btn ghost" id="filterReset" type="button">重置</button>
+    </div>
+    <div style="color:#94a3b8; font-size:12px; margin-bottom:8px;">
+      显示 <span id="shownCount">0</span> / <span id="totalCount">0</span> 道 · 按类型分组
+    </div>
     <div class="list" id="list"></div>
   </div>
 
@@ -904,28 +943,63 @@ function renderAll() {
   renderProfile();
 }
 
+const TYPE_ORDER = ["饭", "面", "粉", "汤", "粥", "家常菜", "火锅", "烧烤", "炸物", "轻食", "凉菜", "小食", "饼", "甜品", "饮品"];
+
 function renderList() {
   const q = (document.getElementById("filter").value || "").trim().toLowerCase();
+  const fCuisine = document.getElementById("filterCuisine").value;
+  const fType = document.getElementById("filterType").value;
+  const fMeal = document.getElementById("filterMeal").value;
   const items = state.dishes.filter(function (d) {
+    if (fCuisine && d.cuisine !== fCuisine) return false;
+    if (fType && (d.tags || []).indexOf(fType) < 0) return false;
+    if (fMeal && (d.meal_tags || []).indexOf(fMeal) < 0) return false;
     if (!q) return true;
     const hay = (d.name + " " + (d.tags || []).join(" ")).toLowerCase();
     return hay.indexOf(q) >= 0;
   });
 
+  const shownEl = document.getElementById("shownCount");
+  const totalEl = document.getElementById("totalCount");
+  if (shownEl) shownEl.textContent = items.length;
+  if (totalEl) totalEl.textContent = state.dishes.length;
+
   const list = document.getElementById("list");
   if (!items.length) {
-    list.innerHTML = '<div class="empty">' + (q ? "没有匹配的菜品" : "菜单是空的，先添加几道菜") + "</div>";
+    list.innerHTML = '<div class="empty">' + (q || fCuisine || fType || fMeal ? "没有匹配的菜品" : "菜单是空的，先添加几道菜") + "</div>";
     return;
   }
-  list.innerHTML = items.map(function (d) {
-    const price = d.price ? '<span class="price">￥' + d.price + "</span>" : "";
-    const tag = (d.tags && d.tags.length) ? '<span class="price">' + esc(d.tags.join(" · ")) + "</span>" : "";
-    const delId = d.id != null ? d.id : d.name;
-    return '<div class="row">'
-      + '<span class="name">' + esc(d.name) + "</span>"
-      + tag + price
-      + '<button class="del" data-id="' + esc(delId) + '" title="删除">×</button>'
-      + "</div>";
+  // 按类型分组（一道菜只进第一个命中的类型分组；没挂类型的进「未分类」）
+  const groups = {};
+  const order = [];
+  items.forEach(function (d) {
+    const tags = d.tags || [];
+    let g = "未分类";
+    for (let i = 0; i < TYPE_ORDER.length; i++) {
+      if (tags.indexOf(TYPE_ORDER[i]) >= 0) { g = TYPE_ORDER[i]; break; }
+    }
+    if (!groups[g]) { groups[g] = []; order.push(g); }
+    groups[g].push(d);
+  });
+  function gRank(g) {
+    const i = TYPE_ORDER.indexOf(g);
+    return i < 0 ? TYPE_ORDER.length : i;
+  }
+  order.sort(function (a, b) { return gRank(a) - gRank(b); });
+  list.innerHTML = order.map(function (g) {
+    const rows = groups[g].map(function (d) {
+      const price = d.price ? '<span class="price">￥' + d.price + "</span>" : "";
+      const allTags = d.tags || [];
+      const brief = allTags.slice(0, 4).join(" · ") + (allTags.length > 4 ? " +" + (allTags.length - 4) : "");
+      const tag = allTags.length ? '<span class="price" title="' + esc(allTags.join(" · ")) + '">' + esc(brief) + "</span>" : "";
+      const delId = d.id != null ? d.id : d.name;
+      return '<div class="row">'
+        + '<span class="name">' + esc(d.name) + "</span>"
+        + tag + price
+        + '<button class="del" data-id="' + esc(delId) + '" title="删除">×</button>'
+        + "</div>";
+    }).join("");
+    return '<div class="group-title">' + esc(g) + "<span>" + groups[g].length + " 道</span></div>" + rows;
   }).join("");
 }
 
@@ -941,6 +1015,16 @@ function renderHistory() {
 document.getElementById("pickBtn").addEventListener("click", pick);
 document.getElementById("addBtn").addEventListener("click", addDish);
 document.getElementById("filter").addEventListener("input", renderList);
+["filterCuisine", "filterType", "filterMeal"].forEach(function (id) {
+  document.getElementById(id).addEventListener("change", renderList);
+});
+document.getElementById("filterReset").addEventListener("click", function () {
+  document.getElementById("filter").value = "";
+  document.getElementById("filterCuisine").value = "";
+  document.getElementById("filterType").value = "";
+  document.getElementById("filterMeal").value = "";
+  renderList();
+});
 document.getElementById("newName").addEventListener("keydown", function (e) {
   if (e.key === "Enter") addDish();
 });

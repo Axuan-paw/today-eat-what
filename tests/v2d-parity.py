@@ -4,7 +4,7 @@
     backend\\.venv\\Scripts\\python.exe tests\\v2d-parity.py
 
 比什么：
-1) 32 道菜 × 12 套 profile：scoreDish 的 score / hits / rejected 两边一致；filterDishes 的候选名单一致
+1) 200 道菜 × 12 套 profile：scoreDish 的 score / hits / rejected 两边一致；filterDishes 的候选名单一致
 2) 决策 7 的时段规则（+15，前端没有这条，单独验）
 3) rules.recommend 的返回结构与策略分支（不依赖数据库随机性：强制 exploit / explore）
 """
@@ -28,7 +28,7 @@ RUNNER = ROOT / "tests" / "v2d-frontend-runner.js"
 with db.cursor() as cur:
     DISHES = fetch_dishes(cur)
 
-assert len(DISHES) == 32, f"期望 32 道菜（T5 扩菜后），实际 {len(DISHES)}"
+assert len(DISHES) == 200, f"期望 200 道菜（扩菜至 200 后），实际 {len(DISHES)}"
 
 BASE_PROFILE = {
     "hometown": "",

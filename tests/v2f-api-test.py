@@ -112,9 +112,13 @@ def main() -> int:
 
         # ---------------- /api/dishes 读取 ----------------
         st, dishes, _ = call("GET", "/api/dishes")
-        check("GET /api/dishes -> 32 道菜（T5 扩菜后）", st == 200 and len(dishes) == 32, f"count={len(dishes) if isinstance(dishes, list) else '?'}")
+        check("GET /api/dishes -> 200 道菜（扩菜至 200 后）", st == 200 and len(dishes) == 200, f"count={len(dishes) if isinstance(dishes, list) else '?'}")
         names = [d["name"] for d in dishes]
-        check("菜品名单含老菜与新菜", all(n in names for n in ("麻辣烫", "沙拉", "炸鸡", "皮蛋瘦肉粥", "麻辣香锅", "鸡胸肉沙拉")))
+        check("菜品名单含老菜与各菜系新菜", all(n in names for n in (
+            "麻辣烫", "沙拉", "炸鸡", "皮蛋瘦肉粥", "麻辣香锅", "鸡胸肉沙拉",
+            "水煮鱼", "白切鸡", "东坡肉", "锅包肉", "肉夹馍", "过桥米线",
+            "日式豚骨拉面", "菲力牛排", "泰式冬阴功汤", "卤肉饭", "珍珠奶茶",
+        )))
         lmt = next((d for d in dishes if d["name"] == "麻辣烫"), None)
         check("菜品带 id / 标签 / 可调项", bool(lmt and lmt["id"] and lmt["tags"] and lmt["meal_tags"] and len(lmt["options"]) == 7), f"麻辣烫 tags={lmt and lmt['tags']} meal={lmt and lmt['meal_tags']} options={lmt and len(lmt['options'])}")
         check("每道菜都有 meal 标签", all(len(d.get("meal_tags") or []) > 0 for d in dishes))
@@ -210,13 +214,22 @@ def main() -> int:
                 bad += 1
         check("搭子硬忌口 15 轮未被越过", bad == 0, f"越界={bad}")
 
-        # T5 扩菜后「川湘」池子里多了 酸辣粉 / 麻辣香锅 / 宫保鸡丁，
-        # 用 avoidHard 把这三道排掉，让候选只剩麻辣烫，时段加分的断言才不会被新菜抢走
-        only_lmt = {"cuisine": "川湘", "avoidHard": ["酸辣粉", "麻辣香锅", "宫保鸡丁"]}
-        st, r4, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "meal_period": "午餐", **only_lmt}, "opts": {"exploreRate": 0}})
-        check("meal_period=午餐 命中麻辣烫（菜系20 + 时段15 = 35，且有文案）", st == 200 and r4["dish"]["name"] == "麻辣烫" and r4["debug"]["score"] == 35 and any("时段" in h for h in r4["debug"]["hits"]), f"dish={r4.get('dish', {}).get('name')} score={r4.get('debug', {}).get('score')}")
-        st, r5, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "meal_period": "早餐", **only_lmt}, "opts": {"exploreRate": 0}})
-        check("meal_period=早餐 未命中不加时段分（只算菜系20）", st == 200 and r5["dish"]["name"] == "麻辣烫" and r5["debug"]["score"] == 20 and not any("时段" in h for h in r5["debug"]["hits"]), f"score={r5.get('debug', {}).get('score')}")
+        # 扩菜至 200 后「川湘」池子里有 32 道，再用 avoidHard 逐个排除会越来越脆；
+        # 改成断言规则本身：菜系不限 + 午餐 → 上限 = 均衡10 + 平静15 + 时段15 = 40，且带时段分的菜必带午餐标签
+        st, r4, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "meal_period": "午餐"}, "opts": {"exploreRate": 0}})
+        check("meal_period=午餐：返回菜带午餐标签、score=40（均衡10+平静15+时段15）且有时段文案",
+              st == 200 and r4.get("dish") and "午餐" in (r4["dish"].get("meal_tags") or [])
+              and r4["debug"]["score"] == 40 and any("时段" in h for h in r4["debug"]["hits"]),
+              f"dish={r4.get('dish', {}).get('name')} score={r4.get('debug', {}).get('score')}")
+        # 早餐未命中：把库里「带早餐标签的菜名」动态全列进 avoidHard，池里只剩不带早餐的菜 → 不应加时段分
+        breakfast_names = [d["name"] for d in dishes if "早餐" in (d.get("meal_tags") or [])]
+        check("库里有早餐菜（>0 道）", len(breakfast_names) > 0, f"count={len(breakfast_names)}")
+        st, r5, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "meal_period": "早餐", "avoidHard": breakfast_names}, "opts": {"exploreRate": 0}})
+        check("meal_period=早餐 无早餐菜可命中时不加时段分（上限 25 = 均衡10+平静15）",
+              st == 200 and r5.get("dish") and "早餐" not in (r5["dish"].get("meal_tags") or [])
+              and not any("时段" in h for h in r5["debug"]["hits"])
+              and r5["debug"]["score"] == 25,
+              f"dish={r5.get('dish', {}).get('name')} score={r5.get('debug', {}).get('score')} hits={r5.get('debug', {}).get('hits')}")
 
         st, r6, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "cuisine": "川湘", "taste": ["辣", "重口"], "goals": ["减脂"], "budget": 25, "mood": "低落", "meal_period": "午餐"}, "opts": {"exploreRate": 0}})
         # 2026-12-30 起 mood 标签已入库（T2），麻辣烫带「低落」→ 心情 +15 真正生效，故 80 → 95
@@ -277,12 +290,12 @@ def main() -> int:
         allow_origin = {k.lower(): v for k, v in hdrs.items()}.get("access-control-allow-origin")
         check("CORS 预检放行 127.0.0.1:5173", st == 200 and allow_origin == "http://127.0.0.1:5173", f"status={st} allow-origin={allow_origin}")
 
-        # 收尾：删掉剩余的测试菜，确认 dishes 回到 32
+        # 收尾：删掉剩余的测试菜，确认 dishes 回到 200
         for cid in list(created_ids):
             call("DELETE", f"/api/dishes/{cid}")
             created_ids.remove(cid)
         st, final_dishes, _ = call("GET", "/api/dishes")
-        check("清理后 dishes 回到 32 道", len(final_dishes) == 32, f"count={len(final_dishes)}")
+        check("清理后 dishes 回到 200 道", len(final_dishes) == 200, f"count={len(final_dishes)}")
 
     finally:
         # 1) 删除本次测试新建的菜
