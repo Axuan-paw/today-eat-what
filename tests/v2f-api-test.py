@@ -190,6 +190,12 @@ def main() -> int:
         }
         st, r, _ = call("POST", "/api/recommend", {"profile": base_profile, "opts": {"exploreRate": 0}})
         check("POST /api/recommend -> 200 且键为 dish/reason/source/strategy/debug/top/explore", st == 200 and set(r) == {"dish", "reason", "source", "strategy", "debug", "top", "explore"}, f"status={st} keys={sorted(r) if isinstance(r, dict) else r}")
+        check("dish/reason/debug 与 top[0] 三处对齐", st == 200 and r.get("dish") and r.get("top")
+              and r["dish"]["name"] == r["top"][0]["dish"]["name"]
+              and r["reason"] == r["top"][0]["reason"]
+              and r["debug"]["score"] == r["top"][0]["score"]
+              and r["debug"]["hits"] == r["top"][0]["hits"],
+              f"dish={r.get('dish', {}).get('name')} top0={(r.get('top') or [{}])[0].get('dish', {}).get('name')}")
         check("3+1：top 1~3 项且 explore 有 dish/为空", st == 200 and isinstance(r.get("top"), list) and 0 < len(r["top"]) <= 3 and all("dish" in e for e in r["top"]) and (r.get("explore") is None or "dish" in r["explore"]), f"top={len(r.get('top') or [])} explore={(r.get('explore') or {}).get('dish', {}).get('name') if r.get('explore') else None}")
         check("exploreRate=0 -> exploit / rule", r.get("strategy") == "exploit" and r.get("source") == "rule")
         check("返回的 dish 带 options 与 tags", bool(r["dish"] and "options" in r["dish"] and "tags" in r["dish"] and "meal_tags" in r["dish"]))
@@ -236,8 +242,15 @@ def main() -> int:
               f"dish={r5.get('dish', {}).get('name')} score={r5.get('debug', {}).get('score')} hits={r5.get('debug', {}).get('hits')}")
 
         st, r6, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "cuisine": "川湘", "taste": ["辣", "重口"], "goals": ["减脂"], "budget": 25, "mood": "低落", "meal_period": "午餐"}, "opts": {"exploreRate": 0}})
-        # 2026-12-30 起 mood 标签已入库（T2），麻辣烫带「低落」→ 心情 +15 真正生效，故 80 → 95
-        check("画像+时段组合：麻辣烫 score=95（20菜系+15辣+15重口+15心情+15价格+15时段）", st == 200 and r6["debug"]["score"] == 95, f"score={r6.get('debug', {}).get('score')} hits={r6.get('debug', {}).get('hits')}")
+        # 分级后：该画像理论满分 105，优秀线 >=85% = 89.25 分；top[0] 必从优秀池随机（95 的麻辣烫或 90 的辣椒炒蛋）
+        check("画像+时段组合：top[0] 为优秀池（≥85%×105）且带川湘/午餐标签与对应 hits",
+              st == 200 and r6.get("dish") and r6["debug"]["score"] * 100 >= 85 * 105
+              and r6["debug"].get("tier") == "excellent"
+              and r6["dish"].get("cuisine") == "川湘"
+              and "午餐" in (r6["dish"].get("meal_tags") or [])
+              and any("符合你偏好的川湘口味" in h for h in r6["debug"]["hits"])
+              and any("这个时段吃正合适" in h for h in r6["debug"]["hits"]),
+              f"dish={r6.get('dish', {}).get('name')} score={r6.get('debug', {}).get('score')} tier={r6.get('debug', {}).get('tier')} hits={r6.get('debug', {}).get('hits')}")
 
         st, r7, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "budget": 1}, "opts": {"exploreRate": 0}})
         check("预算 1 元仍能推荐（预算放宽机制）", st == 200 and r7.get("dish") is not None, str(r7.get("dish", {}).get("name") if r7.get("dish") else None))

@@ -101,6 +101,7 @@ def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int
                 "reason": reason,
                 "score": score_map[did]["score"],
                 "hits": score_map[did]["hits"],
+                "tier": score_map[did].get("tier"),
             }
         )
 
@@ -123,6 +124,7 @@ def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int
             "reason": ereason,
             "score": score_map[eid]["score"],
             "hits": score_map[eid]["hits"],
+            "tier": score_map[eid].get("tier"),
         }
 
     reply = data.get("reply")
@@ -164,19 +166,26 @@ def chat_recommend(req: ChatIn):
     if not pool:
         return _empty_menu_response()
 
-    # 2) 打分后取「合格池」（≥40 分、无硬忌口；不足 40 分退回最高分档），随机采 40 道作候选；
-    #    避免候选永远是固定最高分，导致模型也只能反复挑同样的几道
+    # 2) 打分后按「优秀/标准/合格」分级候选池（档内随机、尽量避开最近展示过的菜），
+    #    最多取 40 道给模型；避免候选永远是固定最高分，也避免多轮推荐同一批菜
     scored = [{"dish": d, **rules.score_dish(d, profile, avoid)} for d in pool]
     scored = [s for s in scored if not s.get("rejected")]
     if not scored:
         return _empty_menu_response()
-    qualified = rules.qualified_scored(scored)
-    random.shuffle(qualified)
-    top_scored = qualified[:MAX_CANDIDATES]
+    opts = req.opts or {}
+    top_scored = rules.candidate_scored(
+        scored,
+        profile,
+        recent_shown=opts.get("recentShown") or opts.get("recent_shown") or [],
+        history=opts.get("history") or [],
+        limit=MAX_CANDIDATES,
+    )
+    if not top_scored:
+        return _empty_menu_response()
 
     candidates = [{"id": s["dish"]["id"], "dish": s["dish"]} for s in top_scored]
     cand_map = {s["dish"]["id"]: s["dish"] for s in top_scored}
-    score_map = {s["dish"]["id"]: {"score": s["score"], "hits": s["hits"]} for s in top_scored}
+    score_map = {s["dish"]["id"]: {"score": s["score"], "hits": s["hits"], "tier": s.get("tier")} for s in top_scored}
 
     # 3) 调模型（mock / 真实）；任何失败都回退规则
     try:

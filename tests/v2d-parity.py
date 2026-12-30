@@ -108,6 +108,10 @@ def main() -> int:
         fnames = frontend["filtered"][pi]
         if bnames != fnames:
             failures.append(f"[filter] profile#{pi}: 前端 {fnames} / 后端 {bnames}")
+        bmax = rules.profile_max_score(profile)
+        fmax = frontend.get("max_scores", [])[pi]
+        if bmax != fmax:
+            failures.append(f"[max_score] profile#{pi}: 前端 {fmax} / 后端 {bmax}")
 
     print(f"1) 与前端对照：{len(PROFILES)} 套 profile × {len(DISHES)} 道菜 = {compared} 组打分，失败 {len(failures)} 项")
 

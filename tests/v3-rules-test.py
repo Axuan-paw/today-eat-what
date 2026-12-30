@@ -1,12 +1,15 @@
-"""V3 交互优化：规则引擎减脂/增肌口径单测（纯函数，零服务依赖）。
+"""V3 规则引擎验收单测（纯函数，零服务依赖）。
 
 跑法（仓库根目录）：
     backend\\.venv\\Scripts\\python.exe tests\\v3-rules-test.py
 
-覆盖本轮用户反馈：
+覆盖：
 - 减脂排除油炸/重口/heavy，且理由带具体 kcal（薯条/羊肉串/麻辣豆干不再「适合减脂」）
 - 增肌补上 heaviness != heavy（重油高蛋白不再吃满增肌分）
-- 前后端一致性由 tests\\v2d-parity.py 校验（12000 组）
+- 分级：按当前画像理论满分的 85%/75%/60% 分优秀/标准/合格（不再用固定 40 分）
+- dish/reason/debug 与 top[0] 对齐；explore 文案/策略保持
+- 防重复：opts.recentShown 优先避开最近展示过的菜；菜少重复兜底与 pool_size
+- 前后端一致性由 tests\\v2d-parity.py 校验（12000 组 + 理论满分）
 退出码 0 = 全过，1 = 有失败。
 """
 
@@ -145,77 +148,173 @@ def main() -> int:
         f"score={r['score']} hits={r['hits']}",
     )
 
-    # 9) 合格池：>=40 且非 rejected；硬忌口/低分不入池
-    qs = rules.qualified_scored([
-        {"dish": {"name": "A"}, "score": 70, "rejected": False},
-        {"dish": {"name": "B"}, "score": 55, "rejected": False},
-        {"dish": {"name": "C"}, "score": 40, "rejected": False},
-        {"dish": {"name": "D"}, "score": 30, "rejected": False},
-        {"dish": {"name": "E"}, "score": float("-inf"), "rejected": True},
-    ])
+    # ===== V3 分级推荐（2026-12-31）：按当前画像理论满分的 85%/75%/60% 分档 =====
+    # 9) 理论满分口径
+    base_prof = {"cuisine": "不限", "taste": [], "goals": ["均衡"], "mood": "平静", "budget": None, "meal_period": None}
+    prof100 = {
+        "cuisine": "西式", "goals": ["增肌"], "mood": "开心", "taste": ["清淡"],
+        "budget": 30, "meal_period": "午餐", "avoidHard": [], "avoidSoft": [],
+        "diningCompanions": [],
+    }
+    prof105 = {
+        "cuisine": "川湘", "goals": ["减脂"], "mood": "低落", "taste": ["重口", "辣"],
+        "budget": 25, "meal_period": "午餐", "avoidHard": [], "avoidSoft": [],
+        "diningCompanions": [],
+    }
     check(
-        "合格池：只保留 >=40 且非硬忌口（70/55/40）",
-        [x["dish"]["name"] for x in qs] == ["A", "B", "C"],
-        f"names={[x['dish']['name'] for x in qs]}",
+        "理论满分：均衡10+平静15=25；增肌20+西式20+开心15+清淡15+预算15+午餐15=100；减脂版=105",
+        rules.profile_max_score(base_prof) == 25
+        and rules.profile_max_score(prof100) == 100
+        and rules.profile_max_score(prof105) == 105,
+        f"base={rules.profile_max_score(base_prof)} prof100={rules.profile_max_score(prof100)} prof105={rules.profile_max_score(prof105)}",
     )
 
-    # 10) 无人达到 40：退回最高分档；全 0 退回全部非违规
-    q_best = rules.qualified_scored([
-        {"dish": {"name": "A"}, "score": 30, "rejected": False},
-        {"dish": {"name": "B"}, "score": 25, "rejected": False},
-        {"dish": {"name": "C"}, "score": 25, "rejected": False},
-        {"dish": {"name": "X"}, "score": -1, "rejected": True},
-    ])
+    # 10) 百分比分档边界（以满分 100 计）
+    grades = [rules.grade_of_score(x, 100) for x in (85, 84, 75, 74, 60, 59)]
+    check(
+        "分档边界：85/84 → 优秀/标准，75/74 → 标准/合格，60/59 → 合格/未达标",
+        grades == ["excellent", "standard", "standard", "pass", "pass", None],
+        f"grades={grades}",
+    )
+
+    # 11) qualified_scored 标记档位；59 分与硬忌口不进池
+    qs = rules.qualified_scored([
+        {"dish": {"name": "E100"}, "score": 100, "rejected": False},
+        {"dish": {"name": "E85"}, "score": 85, "rejected": False},
+        {"dish": {"name": "S80"}, "score": 80, "rejected": False},
+        {"dish": {"name": "P74"}, "score": 74, "rejected": False},
+        {"dish": {"name": "P60"}, "score": 60, "rejected": False},
+        {"dish": {"name": "X59"}, "score": 59, "rejected": False},
+        {"dish": {"name": "REJ"}, "score": float("-inf"), "rejected": True},
+    ], prof100)
+    tier_map = {x["dish"]["name"]: x["tier"] for x in qs}
+    check(
+        "分级池：100/85 优秀、80 标准、74/60 合格；59 与 hard 不入池",
+        tier_map == {"E100": "excellent", "E85": "excellent", "S80": "standard", "P74": "pass", "P60": "pass"},
+        f"tiers={tier_map}",
+    )
+
+    # 12) 没有菜达到 60% → 退回最高分档；全 0 → 退回全部非违规
+    q_fb = rules.qualified_scored([
+        {"dish": {"name": "A"}, "score": 50, "rejected": False},
+        {"dish": {"name": "B"}, "score": 40, "rejected": False},
+        {"dish": {"name": "C"}, "score": 30, "rejected": False},
+    ], prof100)
     q_zero = rules.qualified_scored([
         {"dish": {"name": "A"}, "score": 0, "rejected": False},
         {"dish": {"name": "B"}, "score": 0, "rejected": False},
-    ])
+    ], base_prof)
     check(
-        "合格池兜底：不足 40 退回最高分档；全 0 退回全部非违规",
-        [x["dish"]["name"] for x in q_best] == ["A"]
+        "无合格菜兜底：退回最高分档；全 0 退回全部非违规",
+        [x["dish"]["name"] for x in q_fb] == ["A"]
+        and all(x["tier"] == "fallback" for x in q_fb)
         and [x["dish"]["name"] for x in q_zero] == ["A", "B"],
-        f"best={[x['dish']['name'] for x in q_best]} zero={[x['dish']['name'] for x in q_zero]}",
+        f"fb={[(x['dish']['name'], x['tier']) for x in q_fb]} zero={[x['dish']['name'] for x in q_zero]}",
     )
 
-    # 11) recommend：偏好命中后从合格池随机 top3，硬忌口不进 top/explore/dish
-    def make_dish(name: str, **kw) -> dict:
+    # 13) recommend 分级优先 + dish/top[0] 对齐
+    def grade_dish(name: str, **kw) -> dict:
         base = {
-            "name": name, "price": 10, "calories": 200, "spicy": 0,
+            "name": name, "price": 10, "calories": 700, "spicy": 0,
             "heaviness": "light", "serving": "single", "cuisine": "西式",
-            "suitableMood": ["开心"], "meal_tags": ["午餐"], "tags": ["清淡"],
+            "suitableMood": ["开心"], "meal_tags": ["午餐"], "tags": ["高蛋白"],
         }
         base.update(kw)
         return base
 
-    prof = {
-        "cuisine": "不限", "mood": "开心", "taste": ["清淡"], "goals": ["均衡"],
-        "budget": 30, "meal_period": "午餐", "avoidHard": ["海鲜"], "avoidSoft": [],
-        "diningCompanions": [],
-    }
-    menu = [make_dish(f"合格菜{i}") for i in range(8)]
-    menu.append(make_dish("海鲜测试菜"))
-    menu.append(make_dish("低分菜", suitableMood=[], meal_tags=[], price=100))
-    seen_first = set()
-    bad = 0
-    for _ in range(60):
-        res = rules.recommend(prof, menu, {"exploreRate": 0.5, "history": []})
-        for e in res["top"] + ([res["explore"]] if res["explore"] else []):
-            if e["dish"]["name"] == "海鲜测试菜" or e["score"] < 40:
-                bad += 1
-        if res["dish"]["name"] == "海鲜测试菜":
-            bad += 1
-        seen_first.add(tuple(e["dish"]["name"] for e in res["top"]))
-        if res["top"]:
-            assert len(res["top"]) == 3
+    menu_tier = [
+        grade_dish("优秀A"),                                             # 100
+        grade_dish("优秀B", price=30),                                   # 85
+        grade_dish("标准A", tags=[], calories=300),                      # 80
+        grade_dish("标准B", tags=[], calories=300),                      # 80
+        grade_dish("合格A", price=30, meal_tags=[]),                     # 70
+        grade_dish("合格B", price=30, meal_tags=[]),                     # 70
+    ]
+    res_t = rules.recommend(prof100, menu_tier, {"exploreRate": 0, "history": []})
+    tiers_t = [e.get("tier") for e in res_t["top"]]
+    explore_t = res_t.get("explore")
     check(
-        "recommend：top/explore 只来自 >=40 合格池，硬忌口/低分菜不出现",
-        bad == 0 and all(len(t) == 3 for t in seen_first),
-        f"bad={bad} top组合数={len(seen_first)}",
+        "分级优先：top 先取完 2 道优秀，再补 1 道标准；explore 取剩余的 1 道标准",
+        len(res_t["top"]) == 3 and tiers_t == ["excellent", "excellent", "standard"]
+        and explore_t and explore_t.get("tier") == "standard",
+        f"top={[(e['dish']['name'], e.get('tier'), e['score']) for e in res_t['top']]} explore={explore_t and (explore_t['dish']['name'], explore_t.get('tier'))}",
     )
     check(
-        "recommend：多次调用 top3 不再是固定同一组（随机多样化）",
-        len(seen_first) > 1,
-        f"top组合数={len(seen_first)}",
+        "dish/reason/debug 与 top[0] 三处对齐",
+        res_t["dish"]["name"] == res_t["top"][0]["dish"]["name"]
+        and res_t["reason"] == res_t["top"][0]["reason"]
+        and res_t["debug"]["score"] == res_t["top"][0]["score"]
+        and res_t["debug"]["hits"] == res_t["top"][0]["hits"],
+        f"dish={res_t['dish']['name']} top0={res_t['top'][0]['dish']['name']}",
+    )
+
+    res_ex = rules.recommend(prof100, menu_tier, {"exploreRate": 1, "history": []})
+    check(
+        "explore 掷骰子仍生效：strategy=explore 且 reason 仍为换换口味文案，dish 对齐 top[0]",
+        res_ex["strategy"] == "explore"
+        and res_ex["reason"] == "换换口味：你有段时间没吃这个了"
+        and res_ex["dish"]["name"] == res_ex["top"][0]["dish"]["name"]
+        and res_ex["debug"]["score"] == res_ex["top"][0]["score"],
+        f"strategy={res_ex['strategy']} reason={res_ex['reason']}",
+    )
+
+    no_exc = [d for d in menu_tier if not d["name"].startswith("优秀")]
+    res_s = rules.recommend(prof100, no_exc, {"exploreRate": 0, "history": []})
+    no_std = [d for d in menu_tier if d["name"].startswith("合格")]
+    res_p = rules.recommend(prof100, no_std, {"exploreRate": 0, "history": []})
+    low = [grade_dish("低分菜", cuisine="西式", tags=[], calories=300, price=30,
+                      suitableMood=[], meal_tags=[], spicy=2)]  # 20 分 < 60%
+    res_low = rules.recommend(prof100, low, {"exploreRate": 0, "history": []})
+    check(
+        "降级顺序：无优秀→标准；无优秀/标准→合格；都不够 60%→最高分兜底",
+        res_s["top"][0].get("tier") == "standard"
+        and res_p["top"][0].get("tier") == "pass"
+        and res_low["top"][0].get("tier") == "fallback"
+        and res_low["debug"]["score"] == 20,
+        f" std={res_s['top'][0].get('tier')} pass={res_p['top'][0].get('tier')} low={res_low['top'][0].get('tier')}/{res_low['debug']['score']}",
+    )
+
+    # 14) 防重复：最近展示过的菜优先避开；全展示过才允许重复；菜品太少 pool_size=1
+    pool8 = [grade_dish(f"优{i}") for i in range(8)]
+    recent4 = [f"优{i}" for i in range(4)]
+    r_avoid = rules.recommend(prof100, pool8, {"exploreRate": 0, "history": [], "recentShown": recent4})
+    names_avoid = [e["dish"]["name"] for e in r_avoid["top"]] + ([r_avoid["explore"]["dish"]["name"]] if r_avoid["explore"] else [])
+    check(
+        "防重复：最近展示过的 4 道在下一轮不出现（有 4 道新菜可换）",
+        len(names_avoid) == 4 and all(n not in recent4 for n in names_avoid),
+        f"names={names_avoid}",
+    )
+    r_repeat = rules.recommend(prof100, pool8, {"exploreRate": 0, "history": [], "recentShown": [f"优{i}" for i in range(8)]})
+    names_repeat = [e["dish"]["name"] for e in r_repeat["top"]] + ([r_repeat["explore"]["dish"]["name"]] if r_repeat["explore"] else [])
+    check(
+        "防重复兜底：全部最近展示过时允许重复，不会空推荐",
+        len(r_repeat["top"]) == 3 and len(names_repeat) == 4,
+        f"names={names_repeat}",
+    )
+    r_small = rules.recommend(prof100, [pool8[0]], {"exploreRate": 0, "history": []})
+    check(
+        "菜品不足：单菜菜单 top 只有 1 张、explore 为空、debug.pool_size=1（供 UI 提示）",
+        len(r_small["top"]) == 1 and r_small["explore"] is None
+        and r_small["debug"].get("pool_size") == 1,
+        f"top={len(r_small['top'])} explore={r_small['explore']} pool_size={r_small['debug'].get('pool_size')}",
+    )
+
+    # 15) 硬忌口仍然绝对不进池
+    menu_hard = pool8[:4] + [grade_dish("海鲜优等菜")]
+    prof_hard = {**prof100, "avoidHard": ["海鲜"]}
+    bad_hard = 0
+    for _ in range(30):
+        rh = rules.recommend(prof_hard, menu_hard, {"exploreRate": 0.5, "history": []})
+        if any(e["dish"]["name"] == "海鲜优等菜" for e in rh["top"] + ([rh["explore"]] if rh["explore"] else [])):
+            bad_hard += 1
+        if rh["dish"]["name"] == "海鲜优等菜":
+            bad_hard += 1
+    rh2 = rules.recommend(prof_hard, menu_hard, {"exploreRate": 0.5, "history": []})
+    check(
+        "硬忌口：含「海鲜」的菜被过滤，不进 top/explore/dish",
+        "海鲜优等菜" not in [e["dish"]["name"] for e in rh2["top"] + ([rh2["explore"]] if rh2["explore"] else [])]
+        and rh2["dish"]["name"] != "海鲜优等菜" and bad_hard == 0,
+        f"dish={rh2['dish']['name']} bad={bad_hard}",
     )
 
     failed = [r for r in RESULTS if not r[1]]

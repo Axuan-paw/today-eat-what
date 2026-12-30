@@ -16,9 +16,14 @@ import random
 
 EXPLORE_RATE_DEFAULT = 0.15
 MEAL_PERIOD_BONUS = 15
-# V3 推荐多样化：达到这条分数线且无硬忌口/硬违规的菜进入「合格池」，从中随机抽取 3+1，
-# 不再固定推最高分的 3 道。40 分大致 = 命中 2 条主要偏好（如减脂25+心情15，或菜系20+口味15）。
-QUALIFIED_MIN_SCORE = 40
+# V3 推荐分级（2026-12-31）：不再用拍脑袋的固定 40 分，而是按「当前画像理论满分」折算百分比：
+#   优秀 >= 85%，标准 >= 75%，合格 >= 60%；优先从优秀池随机，不足依次降级到标准/合格。
+#   若没有任何菜达到 60%（偏好互相打架/菜品不匹配），退回最高分同分档随机，保证不空推荐。
+GRADE_EXCELLENT_PCT = 85
+GRADE_STANDARD_PCT = 75
+GRADE_PASS_PCT = 60
+TIER_RANK = {"excellent": 0, "standard": 1, "pass": 2, "fallback": 3}
+# 前端 / 对话接口防重复：最近展示过的菜名列表由调用方通过 opts.recentShown 传入（最多保留约 3 批）
 
 
 def merge_avoid(profile: dict) -> dict[str, list[str]]:
@@ -129,22 +134,118 @@ def build_reason(hits: list[str], strategy: str) -> str:
     return "；".join(hits[:3])
 
 
-def qualified_scored(scored: list[dict]) -> list[dict]:
-    """返回「分数合格池」：排除硬忌口命中（rejected），且 score ≥ QUALIFIED_MIN_SCORE。
+def profile_max_score(profile: dict) -> int:
+    """当前画像下「单道菜理论可拿到的最高分」（用于 60/75/85 百分比分级）。
 
-    如果没有任何菜达到 40 分（例如只选了单一偏好，或完全没设偏好得分为 0），
-    退回最高分档随机（best>0 的同分菜；best<=0 则全部非违规菜），避免推荐为空或固定为空。
+    各项权重与 score_dish 完全一致：
+      菜系20、减脂25/增肌20（二者互斥，取 25）、心情15、口味15（辣或清淡二选一）
+      + 重口另15、均衡10、控糖15、预算15、时段15。
+    同时考虑 heavy 菜拿不到减脂/增肌/均衡/控糖，取「非重口路线」与「重口路线」的较大值。
+    """
+    cuisine = 20 if profile.get("cuisine") and profile.get("cuisine") != "不限" else 0
+    goals = set(profile.get("goals") or [])
+    mood = 15 if profile.get("mood") else 0
+    budget = 15 if profile.get("budget") is not None else 0
+    meal = 15 if profile.get("meal_period") else 0
+    taste = set(profile.get("taste") or [])
+    light_taste = 15 if ("辣" in taste or "清淡" in taste) else 0
+    heavy_taste = 15 if "重口" in taste else 0
+
+    goal_nonheavy = 0
+    if "减脂" in goals:
+        goal_nonheavy += 25
+    elif "增肌" in goals:
+        goal_nonheavy += 20
+    if "均衡" in goals:
+        goal_nonheavy += 10
+    if "控糖" in goals:
+        goal_nonheavy += 15
+
+    nonheavy_route = cuisine + mood + budget + meal + goal_nonheavy + light_taste
+    heavy_route = cuisine + mood + budget + meal + light_taste + heavy_taste
+    return max(nonheavy_route, heavy_route)
+
+
+def grade_of_score(score: int, max_score: int) -> str | None:
+    """把原始分映射到等级：excellent(>=85%) / standard(>=75%) / pass(>=60%) / None。"""
+    if max_score <= 0:
+        return "fallback"
+    if score * 100 >= GRADE_EXCELLENT_PCT * max_score:
+        return "excellent"
+    if score * 100 >= GRADE_STANDARD_PCT * max_score:
+        return "standard"
+    if score * 100 >= GRADE_PASS_PCT * max_score:
+        return "pass"
+    return None
+
+
+def qualified_scored(scored: list[dict], profile: dict | None = None) -> list[dict]:
+    """返回分级后的候选池（排除硬忌口 rejected）。
+
+    有合格菜时返回 优秀+标准+合格 三档全部（tier/tierRank 标记档位，供上层按档优先随机）；
+    若没有任何菜达到合格线（或无偏好全 0 分），退回最高分同分档 fallback，避免空推荐。
     """
     valid = [s for s in scored if not s.get("rejected")]
     if not valid:
         return []
-    qualified = [s for s in valid if s["score"] >= QUALIFIED_MIN_SCORE]
-    if qualified:
-        return qualified
+    max_score = profile_max_score(profile or {})
+    eligible: list[dict] = []
+    for s in valid:
+        tier = grade_of_score(s["score"], max_score)
+        if tier and tier != "fallback":
+            eligible.append({**s, "tier": tier, "tierRank": TIER_RANK[tier]})
+    if eligible:
+        return eligible
     best = max(s["score"] for s in valid)
-    if best > 0:
-        return [s for s in valid if s["score"] == best]
-    return valid
+    return [
+        {**s, "tier": "fallback", "tierRank": TIER_RANK["fallback"]}
+        for s in valid
+        if s["score"] == best
+    ]
+
+
+def _tiered_order(items: list[dict], history: list[str]) -> list[dict]:
+    """按档位优先、档内随机；同档内没吃过的优先于吃过的。"""
+    groups: dict[int, list[dict]] = {}
+    for s in items:
+        groups.setdefault(s.get("tierRank", TIER_RANK["fallback"]), []).append(s)
+    ordered: list[dict] = []
+    for rank in sorted(groups):
+        group = groups[rank][:]
+        random.shuffle(group)
+        fresh = [s for s in group if s["dish"].get("name") not in history]
+        eaten = [s for s in group if s["dish"].get("name") in history]
+        ordered.extend(fresh + eaten)
+    return ordered
+
+
+def _ordered_with_recent(eligible: list[dict], history: list[str], recent_shown: list[str]) -> list[dict]:
+    """最近展示过的菜尽量排到后面：有未展示菜时先用新的，不足时再允许重复。"""
+    recent = set(recent_shown or [])
+    unseen = [s for s in eligible if s["dish"].get("name") not in recent]
+    if unseen:
+        ordered = _tiered_order(unseen, history)
+        seen_names = {s["dish"].get("name") for s in ordered}
+        rest = [s for s in eligible if s["dish"].get("name") not in seen_names]
+        if rest:
+            ordered.extend(_tiered_order(rest, history))
+        return ordered
+    return _tiered_order(eligible, history)
+
+
+def candidate_scored(
+    scored: list[dict],
+    profile: dict,
+    recent_shown: list[str] | None = None,
+    history: list[str] | None = None,
+    limit: int = 40,
+) -> list[dict]:
+    """给 /api/chat/recommend 预筛候选：按等级优先、档内随机、尽量避开最近展示过的菜。"""
+    eligible = qualified_scored(scored, profile)
+    if not eligible:
+        return []
+    ordered = _ordered_with_recent(eligible, history or [], recent_shown or [])
+    return ordered[:limit]
 
 
 def filter_dishes(dishes: list[dict], profile: dict) -> list[dict]:
@@ -171,6 +272,7 @@ def recommend(profile: dict, dishes: list[dict], opts: dict | None = None) -> di
     opts = opts or {}
     avoid = merge_avoid(profile)
     history = opts.get("history") or []
+    recent_shown = opts.get("recentShown") or opts.get("recent_shown") or []
     explore_rate = opts.get("exploreRate")
     if explore_rate is None:
         explore_rate = EXPLORE_RATE_DEFAULT
@@ -192,15 +294,20 @@ def recommend(profile: dict, dishes: list[dict], opts: dict | None = None) -> di
     # 2. 打分
     scored = [{"dish": d, **score_dish(d, profile, avoid)} for d in pool]
 
-    # 2.1 【V3 推荐多样化 · 2026-12-31】先取「合格池」= 非硬忌口且 score ≥ 40；
-    #     不够 40 分时退回最高分档。top3 从合格池随机抽（优先没吃过的，仍不足再用吃过的补满），
-    #     惊喜 = 合格池里没吃过、且不在本次 top3 的随机一道；不再永远固定最高分的 3 道。
-    qualified = qualified_scored(scored)
-    random.shuffle(qualified)
-    qualified_fresh = [s for s in qualified if s["dish"].get("name") not in history]
-    qualified_eaten = [s for s in qualified if s["dish"].get("name") in history]
-    top_candidates = qualified_fresh + qualified_eaten
-    top_sel = top_candidates[:3]
+    # 2.1 【V3 推荐分级 · 2026-12-31】按当前画像理论满分的 85%/75%/60% 分优秀/标准/合格；
+    #     优先从优秀池随机抽，优秀不够再依次降级到标准/合格；最近展示过的菜尽量避开，
+    #     未展示菜不足时允许重复（前端按 pool_size 提示「菜品不足」）。
+    eligible = qualified_scored(scored, profile)
+    ordered = _ordered_with_recent(eligible, history, recent_shown)
+    fresh_ordered = [s for s in ordered if s["dish"].get("name") not in history]
+
+    strategy = "exploit"
+    chosen: dict
+    if explore_rate > 0 and fresh_ordered and random.random() < explore_rate:
+        chosen = fresh_ordered[0]
+        strategy = "explore"
+    else:
+        chosen = ordered[0]
 
     def _entry(s: dict, strategy_flag: str) -> dict:
         return {
@@ -208,40 +315,38 @@ def recommend(profile: dict, dishes: list[dict], opts: dict | None = None) -> di
             "reason": build_reason(s["hits"], strategy_flag),
             "score": s["score"],
             "hits": s["hits"],
+            "tier": s.get("tier"),
         }
 
-    top3 = [_entry(s, "exploit") for s in top_sel]
-    top_names = {e["dish"].get("name") for e in top3}
-    fresh_remaining = [s for s in qualified_fresh if s["dish"].get("name") not in top_names]
-    explore_entry = _entry(random.choice(fresh_remaining), "explore") if fresh_remaining else None
+    # top[0] 就是本次旧字段 dish；按档位优先取满 3 张，档内随机、不按分数排序
+    top_sel = [chosen]
+    top_names = {chosen["dish"].get("name")}
+    for s in ordered:
+        name = s["dish"].get("name")
+        if name in top_names:
+            continue
+        top_sel.append(s)
+        top_names.add(name)
+        if len(top_sel) >= 3:
+            break
+    top3 = [_entry(chosen, strategy)] + [_entry(s, "exploit") for s in top_sel[1:]]
 
-    # 3. 探索分支（掷骰子）
-    is_explore = random.random() < explore_rate
-    strategy = "exploit"
-    chosen: dict | None = None
+    fresh_remaining = [s for s in ordered if s["dish"].get("name") not in history and s["dish"].get("name") not in top_names]
+    explore_entry = _entry(fresh_remaining[0], "explore") if fresh_remaining else None
 
-    if is_explore:
-        # 从「合格池且没吃过」里随机，而不是固定取最高分；硬忌口在 filter_dishes 已剔除
-        fresh = qualified_fresh
-        if fresh:
-            chosen = random.choice(fresh)
-            strategy = "explore"
-
-    # 4. 没探索或探索失败（都吃过了）→ 利用分支
-    #    dish/debug 旧契约仍保留最高分同分随机（界面展示用 top/explore 合格池随机结果）
-    #    最高分同分档必然在合格池内（qualified 非空），因此这条分支一定能选出菜
-    if chosen is None:
-        best = max(s["score"] for s in scored)
-        top = [s for s in scored if s["score"] == best]
-        chosen = random.choice(top)
-
-    # 5. 返回（dish/strategy 保留旧契约；top/explore 是 3+1 的增量字段）
+    # 5. 返回（dish/reason/debug 与 top[0] 严格对齐；strategy 仍由 explore 掷骰子决定）
+    first = top3[0]
     return {
-        "dish": chosen["dish"],
-        "reason": build_reason(chosen["hits"], strategy),
+        "dish": first["dish"],
+        "reason": first["reason"],
         "source": "rule",
         "strategy": strategy,
-        "debug": {"score": chosen["score"], "hits": chosen["hits"]},
+        "debug": {
+            "score": first["score"],
+            "hits": first["hits"],
+            "tier": first.get("tier"),
+            "pool_size": len(eligible),
+        },
         "top": top3,
         "explore": explore_entry,
     }

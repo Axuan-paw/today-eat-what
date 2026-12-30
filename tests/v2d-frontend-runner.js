@@ -48,7 +48,7 @@ sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 vm.runInContext(
-  code + '\n;globalThis.__api = { scoreDish, filterDishes, mergeAvoid };',
+  code + '\n;globalThis.__api = { scoreDish, filterDishes, mergeAvoid, profileMaxScore, gradeOfScore };',
   sandbox,
   { filename: 'index-script.js' }
 );
@@ -56,7 +56,7 @@ vm.runInContext(
 const api = sandbox.__api;
 const cases = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 
-const out = { results: [], filtered: [] };
+const out = { results: [], filtered: [], max_scores: [] };
 for (const profile of cases.profiles) {
   const avoid = api.mergeAvoid(profile);
   out.results.push(cases.dishes.map((d) => {
@@ -68,5 +68,6 @@ for (const profile of cases.profiles) {
     };
   }));
   out.filtered.push(api.filterDishes(cases.dishes, profile).map((d) => d.name));
+  out.max_scores.push(api.profileMaxScore(profile));
 }
 process.stdout.write(JSON.stringify(out));

@@ -99,9 +99,13 @@
   .badge.subtle { background: #f1e4cf; color: var(--muted); border-color: var(--line); }
   .rec-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
   .rec-card { background: #fffdf8; border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 7px; box-shadow: 0 4px 12px rgba(140, 85, 30, .06); }
-  .rec-top { display: flex; justify-content: space-between; align-items: center; }
+  .rec-top { display: flex; justify-content: flex-start; gap: 6px; align-items: center; }
   .rank { font-size: 11px; font-weight: 700; color: var(--accent2); background: var(--accent-soft); border-radius: 999px; padding: 2px 8px; }
-  .rec-price { font-size: 12px; color: var(--muted); }
+  .rec-tier { font-size: 10px; font-weight: 700; border-radius: 999px; padding: 2px 6px; background: #eef6e9; color: #4e7a3a; border: 1px solid #cfe4c3; }
+  .rec-tier.standard { background: #fdf4e3; color: #9a6b25; border-color: #f0d9b0; }
+  .rec-tier.pass { background: #eff3f6; color: #5f7385; border-color: #d6e0e7; }
+  .rec-tier.fallback { background: #f5f0ea; color: #8a7a6a; border-color: #e2d6c8; }
+  .rec-price { font-size: 12px; color: var(--muted); margin-left: auto; }
   .rec-name { font-size: 19px; font-weight: 800; color: #4a2f18; letter-spacing: .5px; }
   .rec-tags { display: flex; flex-wrap: wrap; gap: 4px; }
   .mini-tag { font-size: 11px; color: #7a5c3a; background: var(--card2); border-radius: 999px; padding: 2px 8px; }
@@ -1253,9 +1257,15 @@ function buildReason(hits, strategy) {
   return hits.slice(0, 3).join("；"); // 最多取前3条理由拼接
 }
 
-// ===== V3 推荐多样化：分数合格池随机 3+1 =====
-// 合格线 40 分：大致命中 2 条主要偏好（如减脂25+心情15，菜系20+口味15）；硬忌口/超预算/菜系不符已在 filterDishes 剔除
-const QUALIFIED_MIN_SCORE = 40;
+// ===== V3 推荐分级：按当前画像理论满分的 85%/75%/60% 分优秀/标准/合格 =====
+// 档内随机、按档位优先；最近展示过的菜尽量避开，菜品太少时允许重复并由 UI 提示
+const GRADE_EXCELLENT_PCT = 85;
+const GRADE_STANDARD_PCT = 75;
+const GRADE_PASS_PCT = 60;
+const TIER_RANK = { excellent: 0, standard: 1, pass: 2, fallback: 3 };
+const TIER_LABEL = { excellent: "优秀", standard: "标准", pass: "合格", fallback: "兜底" };
+const RECENT_SHOWN_KEY = "today-eat-what:recent-shown";
+const RECENT_SHOWN_LIMIT = 12;
 
 function shuffleCopy(arr) {
   const a = (arr || []).slice();
@@ -1266,20 +1276,136 @@ function shuffleCopy(arr) {
   return a;
 }
 
-function qualifiedScored(scored) {
-  const valid = scored.filter(function (s) { return !s.rejected; });
-  if (!valid.length) return [];
-  const qualified = valid.filter(function (s) { return s.score >= QUALIFIED_MIN_SCORE; });
-  if (qualified.length) return qualified;
-  const best = Math.max.apply(null, valid.map(function (s) { return s.score; }));
-  if (best > 0) return valid.filter(function (s) { return s.score === best; });
-  return valid;
+// 当前画像下「单道菜理论最高分」，口径与 scoreDish 一致（后端 rules.profile_max_score 同款）
+function profileMaxScore(profile) {
+  profile = profile || {};
+  const cuisine = profile.cuisine && profile.cuisine !== "不限" ? 20 : 0;
+  const goals = profile.goals || [];
+  const mood = profile.mood ? 15 : 0;
+  const budget = profile.budget != null ? 15 : 0;
+  const meal = profile.meal_period ? 15 : 0;
+  const taste = profile.taste || [];
+  const lightTaste = (taste.indexOf("辣") >= 0 || taste.indexOf("清淡") >= 0) ? 15 : 0;
+  const heavyTaste = taste.indexOf("重口") >= 0 ? 15 : 0;
+  let goalNonheavy = 0;
+  if (goals.indexOf("减脂") >= 0) goalNonheavy += 25;
+  else if (goals.indexOf("增肌") >= 0) goalNonheavy += 20;
+  if (goals.indexOf("均衡") >= 0) goalNonheavy += 10;
+  if (goals.indexOf("控糖") >= 0) goalNonheavy += 15;
+  const nonheavy = cuisine + mood + budget + meal + goalNonheavy + lightTaste;
+  const heavy = cuisine + mood + budget + meal + lightTaste + heavyTaste;
+  return Math.max(nonheavy, heavy);
 }
 
-// 推荐引擎主函数（3+1：top / explore 都从分数合格池随机，不再固定最高分前三）
+function gradeOfScore(score, maxScore) {
+  if (maxScore <= 0) return "fallback";
+  if (score * 100 >= GRADE_EXCELLENT_PCT * maxScore) return "excellent";
+  if (score * 100 >= GRADE_STANDARD_PCT * maxScore) return "standard";
+  if (score * 100 >= GRADE_PASS_PCT * maxScore) return "pass";
+  return null;
+}
+
+function qualifiedScored(scored, profile) {
+  const valid = (scored || []).filter(function (s) { return !s.rejected; });
+  if (!valid.length) return [];
+  const maxScore = profileMaxScore(profile);
+  const eligible = [];
+  valid.forEach(function (s) {
+    const tier = gradeOfScore(s.score, maxScore);
+    if (tier && tier !== "fallback") eligible.push(Object.assign({}, s, { tier: tier, tierRank: TIER_RANK[tier] }));
+  });
+  if (eligible.length) return eligible;
+  const best = Math.max.apply(null, valid.map(function (s) { return s.score; }));
+  return valid.filter(function (s) { return s.score === best; }).map(function (s) {
+    return Object.assign({}, s, { tier: "fallback", tierRank: TIER_RANK.fallback });
+  });
+}
+
+function tieredOrder(items, history) {
+  const hist = history || [];
+  const byRank = {};
+  (items || []).forEach(function (s) {
+    const rank = s.tierRank != null ? s.tierRank : TIER_RANK.fallback;
+    if (!byRank[rank]) byRank[rank] = [];
+    byRank[rank].push(s);
+  });
+  let out = [];
+  Object.keys(byRank).map(Number).sort(function (a, b) { return a - b; }).forEach(function (rank) {
+    const group = shuffleCopy(byRank[rank]);
+    const fresh = group.filter(function (s) { return hist.indexOf(s.dish.name) < 0; });
+    const eaten = group.filter(function (s) { return hist.indexOf(s.dish.name) >= 0; });
+    out = out.concat(fresh, eaten);
+  });
+  return out;
+}
+
+function orderedWithRecent(eligible, history, recentShown) {
+  const recent = recentShown || [];
+  const unseen = eligible.filter(function (s) { return recent.indexOf(s.dish.name) < 0; });
+  if (unseen.length) {
+    const ordered = tieredOrder(unseen, history);
+    const names = ordered.map(function (s) { return s.dish.name; });
+    const rest = eligible.filter(function (s) { return names.indexOf(s.dish.name) < 0; });
+    return ordered.concat(tieredOrder(rest, history));
+  }
+  return tieredOrder(eligible, history);
+}
+
+function loadRecentShown() {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    const raw = JSON.parse(localStorage.getItem(RECENT_SHOWN_KEY) || "[]");
+    return Array.isArray(raw) ? raw.filter(function (x) { return typeof x === "string"; }) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function rememberShown(names) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const next = [];
+    (names || []).concat(loadRecentShown()).forEach(function (n) {
+      if (n && next.indexOf(n) < 0) next.push(n);
+    });
+    localStorage.setItem(RECENT_SHOWN_KEY, JSON.stringify(next.slice(0, RECENT_SHOWN_LIMIT)));
+  } catch (e) {}
+}
+
+function recommendationNames(r) {
+  const names = [];
+  ((r && r.top) || []).forEach(function (e) { if (e && e.dish && e.dish.name) names.push(e.dish.name); });
+  if (r && r.explore && r.explore.dish && r.explore.dish.name) names.push(r.explore.dish.name);
+  return names;
+}
+
+function recommendationInsufficientInfo(r, recentShown, poolSize) {
+  const names = recommendationNames(r);
+  const recent = recentShown || [];
+  const repeated = names.filter(function (n) { return recent.indexOf(n) >= 0; });
+  const pool = (typeof poolSize === "number") ? poolSize : null;
+  const tooSmall = (pool != null && pool < 4) || names.length < 3;
+  return {
+    insufficient: repeated.length > 0 || tooSmall,
+    repeatedCount: repeated.length,
+    poolSize: pool,
+    total: names.length,
+  };
+}
+
+function insufficientHint(info) {
+  const n = info.poolSize != null ? ("当前符合偏好的菜约 " + info.poolSize + " 道") : "当前符合偏好的菜较少";
+  if (info.repeatedCount > 0) {
+    return "提示：" + n + "，新菜不足，已为你重复推荐部分菜品；可在「管理」里添加更多菜品或放宽偏好。";
+  }
+  return "提示：菜品数量不足（" + n + "），已尽量展示；可在「管理」里添加更多菜品或放宽偏好。";
+}
+
+// 推荐引擎主函数（3+1：优先优秀池，不足依次降到标准/合格；档内随机，最近展示过的尽量不重复）
 async function recommend(profile, dishes, opts = {}) {
   const avoid = mergeAvoid(profile);
   const history = opts.history || state.history || [];
+  const recentShown = opts.recentShown || opts.recent_shown || [];
   const exploreRate = opts.exploreRate ?? 0.15;
 
   // 1. 过滤（带预算放宽机制）
@@ -1289,50 +1415,44 @@ async function recommend(profile, dishes, opts = {}) {
 
   // 2 打分
   const scored = pool.map(d => ({ dish: d, ...scoreDish(d, profile, avoid) }));
+  const eligible = qualifiedScored(scored, profile);
+  if (!eligible.length) return { dish: null, reason: "菜单是空的，先添加几道菜", source: "none", strategy: "fallback" };
+  const ordered = orderedWithRecent(eligible, history, recentShown);
+  const freshOrdered = ordered.filter(function (s) { return history.indexOf(s.dish.name) < 0; });
 
-  // 2.1 合格池随机：达到 40 分且无硬忌口/硬违规的菜；不足 40 分时退回最高分档
-  //     top 优先抽没吃过的，仍不足再用吃过的补满；explore 从没吃过且不在本次 top 的合格菜随机
-  const qualified = shuffleCopy(qualifiedScored(scored));
-  const qualifiedFresh = qualified.filter(function (s) { return history.indexOf(s.dish.name) < 0; });
-  const qualifiedEaten = qualified.filter(function (s) { return history.indexOf(s.dish.name) >= 0; });
-  const topCandidates = qualifiedFresh.concat(qualifiedEaten);
-  function entry(s, strategyFlag) {
-    return { dish: s.dish, reason: buildReason(s.hits, strategyFlag), score: s.score, hits: s.hits };
+  let strategy = "exploit";
+  let chosen;
+  if (exploreRate > 0 && freshOrdered.length && Math.random() < exploreRate) {
+    chosen = freshOrdered[0];
+    strategy = "explore";
+  } else {
+    chosen = ordered[0];
   }
-  const top3 = topCandidates.slice(0, 3).map(function (s) { return entry(s, "exploit"); });
-  const topNames = top3.map(function (e) { return e.dish.name; });
-  const freshRemaining = qualifiedFresh.filter(function (s) {
-    return topNames.indexOf(s.dish.name) < 0;
+
+  function entry(s, strategyFlag) {
+    return { dish: s.dish, reason: buildReason(s.hits, strategyFlag), score: s.score, hits: s.hits, tier: s.tier };
+  }
+  const topSel = [chosen];
+  const topNames = [chosen.dish.name];
+  for (let i = 0; i < ordered.length && topSel.length < 3; i++) {
+    const s = ordered[i];
+    if (topNames.indexOf(s.dish.name) >= 0) continue;
+    topSel.push(s);
+    topNames.push(s.dish.name);
+  }
+  const top3 = [entry(chosen, strategy)].concat(topSel.slice(1).map(function (s) { return entry(s, "exploit"); }));
+  const freshRemaining = ordered.filter(function (s) {
+    return history.indexOf(s.dish.name) < 0 && topNames.indexOf(s.dish.name) < 0;
   });
   const exploreEntry = freshRemaining.length ? entry(freshRemaining[0], "explore") : null;
 
-  // 3. 探索分支（掷骰子）——从合格池且没吃过的菜里随机
-  const isExplore = Math.random() < exploreRate;
-  let strategy = "exploit";
-  let chosen;
-
-  if (isExplore) {
-    if (qualifiedFresh.length) {
-      chosen = qualifiedFresh[Math.floor(Math.random() * qualifiedFresh.length)];
-      strategy = "explore";
-    }
-  }
-
-  // 4. 没探索或探索失败（都吃过了），走利用分支
-  //    dish/debug 旧契约保留最高分同分随机；界面展示用 top/explore 的合格池随机结果
-  if (!chosen) {
-    const bestScore = Math.max(...scored.map(s => s.score));
-    const topScored = scored.filter(s => s.score === bestScore);
-    chosen = topScored[Math.floor(Math.random() * topScored.length)];
-  }
-
-  // 5. 返回结果
+  const first = top3[0];
   return {
-    dish: chosen.dish,
-    reason: buildReason(chosen.hits, strategy),
+    dish: first.dish,
+    reason: first.reason,
     source: "rule",
     strategy: strategy,
-    debug: { score: chosen.score, hits: chosen.hits },
+    debug: { score: first.score, hits: first.hits, tier: first.tier, pool_size: eligible.length },
     top: top3,
     explore: exploreEntry
   };
@@ -1387,12 +1507,16 @@ function pick() {
   // 1. 兜底：如果过滤完没菜了，退回全部菜品（防止点按钮没反应）
   const candidates = filtered.length ? filtered : state.dishes;
 
-  // 2. 原有的去重逻辑（不抽到上次相同的菜）
+  // 3. 原有的去重逻辑（不抽到上次相同的菜）+ 尽量避开最近展示过的菜
   const pool = candidates.filter(function (d) { return !state.current || d.name !== state.current.name; });
   const source = pool.length ? pool : candidates;
   if (!source.length) return;
 
-  const chosen = source[Math.floor(Math.random() * source.length)];
+  const recent = loadRecentShown();
+  const freshRecent = source.filter(function (d) { return recent.indexOf(d.name) < 0; });
+  const pickPool = freshRecent.length ? freshRecent : source;
+  const chosen = pickPool[Math.floor(Math.random() * pickPool.length)];
+  rememberShown([chosen.name]);
   rolling = true;
 
   // 调用抽出来的动画函数
@@ -1421,8 +1545,11 @@ function recCardHtml(entry, index, isExplore) {
   const reason = entry.reason || "";
   const cls = isExplore ? "rec-card explore-card" : "rec-card";
   const rank = isExplore ? "惊喜" : "#" + (index + 1);
+  const tierKey = entry.tier || "";
+  const tierLabel = TIER_LABEL[tierKey] || "";
+  const tierHtml = tierLabel ? '<span class="rec-tier ' + esc(tierKey) + '">' + esc(tierLabel) + '</span>' : '';
   return '<article class="' + cls + '">'
-    + '<div class="rec-top"><span class="rank">' + rank + '</span><span class="rec-price">' + esc(price) + '</span></div>'
+    + '<div class="rec-top"><span class="rank">' + rank + '</span>' + tierHtml + '<span class="rec-price">' + esc(price) + '</span></div>'
     + '<div class="rec-name">' + esc(d.name) + '</div>'
     + '<div class="rec-tags">' + tags.map(function (t) { return '<span class="mini-tag">' + esc(t) + '</span>'; }).join("") + '</div>'
     + '<div class="rec-reason">' + esc(reason) + '</div>'
@@ -2171,6 +2298,7 @@ async function sendChat() {
   const sendBtn = document.getElementById("chatSend");
   const text = ((input && input.value) || "").trim();
   if (!text) return;
+  const recentBefore = loadRecentShown();
   appendChat("user", text);
   if (input) input.value = "";
   if (sendBtn) sendBtn.disabled = true;
@@ -2180,7 +2308,7 @@ async function sendChat() {
   try {
     r = await ApiStore._request("/api/chat/recommend", {
       method: "POST",
-      body: JSON.stringify({ message: text, opts: { history: state.history } })
+      body: JSON.stringify({ message: text, opts: { history: state.history, recentShown: recentBefore } })
     }, 45000);
     apiOnline = true;
     if (!r || typeof r !== "object" || !("source" in r)) throw new Error("对话接口返回结构不符合契约");
@@ -2189,7 +2317,7 @@ async function sendChat() {
     degraded = true;
     if (isTransportError(e)) apiOnline = false;
     try {
-      r = await recommend(state.profile, state.dishes, { history: state.history });
+      r = await recommend(state.profile, state.dishes, { history: state.history, recentShown: recentBefore });
       r.reply = "对话服务暂时不可用，已降级为本地规则推荐：" + (r.reason || "");
       r.source = r.source === "none" ? "none" : "rule";
     } catch (e2) {
@@ -2213,6 +2341,9 @@ async function sendChat() {
   if (degraded && replyText.indexOf("已降级") < 0) replyText = "对话服务暂时不可用，已降级为本地规则推荐：" + replyText;
   appendChat("ai", replyText, badge);
   appendChatCards(top, explore);
+  const insufficient = recommendationInsufficientInfo(r, recentBefore, r.debug && r.debug.pool_size);
+  rememberShown(recommendationNames(r));
+  if (insufficient.insufficient) appendChat("ai", insufficientHint(insufficient));
 }
 
 document.getElementById("chatSend").addEventListener("click", sendChat);
@@ -2230,11 +2361,12 @@ async function onRecommend() {
   if (reasonEl) reasonEl.textContent = "正在为你挑选 3+1…";
   if (panelMsg) panelMsg.textContent = "正在为你挑选 3+1…";
   hideRecommendation();
+  const recentBefore = loadRecentShown();
 
   // 先走后端推荐（失败/超时自动回退本地规则引擎）
   let r;
   try {
-    r = await recommendSmart(state.profile, state.dishes, { history: state.history });
+    r = await recommendSmart(state.profile, state.dishes, { history: state.history, recentShown: recentBefore });
   } catch (e) {
     // 理论上 recommendSmart 已兜底；这里再兜一层：退回纯随机 pick()
     console.warn("推荐失败，改用随机抽取：", e && e.message);
@@ -2252,7 +2384,10 @@ async function onRecommend() {
   }
 
   showRecommendation(r);
-  const doneMsg = (apiOnline ? "后端推荐" : "本地推荐") + " 已生成 3+1，点卡片上的「就吃这个」选择";
+  const insufficient = recommendationInsufficientInfo(r, recentBefore, r.debug && r.debug.pool_size);
+  rememberShown(recommendationNames(r));
+  let doneMsg = (apiOnline ? "后端推荐" : "本地推荐") + " 已生成 3+1，点卡片上的「就吃这个」选择";
+  if (insufficient.insufficient) doneMsg += "；" + insufficientHint(insufficient);
   if (reasonEl) reasonEl.textContent = doneMsg;
   if (panelMsg) panelMsg.textContent = doneMsg;
 }
