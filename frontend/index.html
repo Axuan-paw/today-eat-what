@@ -1253,7 +1253,30 @@ function buildReason(hits, strategy) {
   return hits.slice(0, 3).join("；"); // 最多取前3条理由拼接
 }
 
-// 推荐引擎主函数（3+1：top = 前三名，explore = 一道惊喜）
+// ===== V3 推荐多样化：分数合格池随机 3+1 =====
+// 合格线 40 分：大致命中 2 条主要偏好（如减脂25+心情15，菜系20+口味15）；硬忌口/超预算/菜系不符已在 filterDishes 剔除
+const QUALIFIED_MIN_SCORE = 40;
+
+function shuffleCopy(arr) {
+  const a = (arr || []).slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  return a;
+}
+
+function qualifiedScored(scored) {
+  const valid = scored.filter(function (s) { return !s.rejected; });
+  if (!valid.length) return [];
+  const qualified = valid.filter(function (s) { return s.score >= QUALIFIED_MIN_SCORE; });
+  if (qualified.length) return qualified;
+  const best = Math.max.apply(null, valid.map(function (s) { return s.score; }));
+  if (best > 0) return valid.filter(function (s) { return s.score === best; });
+  return valid;
+}
+
+// 推荐引擎主函数（3+1：top / explore 都从分数合格池随机，不再固定最高分前三）
 async function recommend(profile, dishes, opts = {}) {
   const avoid = mergeAvoid(profile);
   const history = opts.history || state.history || [];
@@ -1264,43 +1287,39 @@ async function recommend(profile, dishes, opts = {}) {
   if (!pool.length) pool = filterDishes(dishes, { ...profile, budget: null });
   if (!pool.length) return { dish: null, reason: "菜单是空的，先添加几道菜", source: "none", strategy: "fallback" };
 
-  // 2. 打分
+  // 2 打分
   const scored = pool.map(d => ({ dish: d, ...scoreDish(d, profile, avoid) }));
 
-  // 2.1 3+1：按分降序（同分随机打散），前 3 名进入 top；惊喜 = 没吃过且不在前三里的最高分
-  const ranked = scored
-    .map(function (s) { return { s: s, tie: Math.random() }; })
-    .sort(function (a, b) { return b.s.score - a.s.score || b.tie - a.tie; })
-    .map(function (x) { return x.s; });
+  // 2.1 合格池随机：达到 40 分且无硬忌口/硬违规的菜；不足 40 分时退回最高分档
+  //     top 优先抽没吃过的，仍不足再用吃过的补满；explore 从没吃过且不在本次 top 的合格菜随机
+  const qualified = shuffleCopy(qualifiedScored(scored));
+  const qualifiedFresh = qualified.filter(function (s) { return history.indexOf(s.dish.name) < 0; });
+  const qualifiedEaten = qualified.filter(function (s) { return history.indexOf(s.dish.name) >= 0; });
+  const topCandidates = qualifiedFresh.concat(qualifiedEaten);
   function entry(s, strategyFlag) {
     return { dish: s.dish, reason: buildReason(s.hits, strategyFlag), score: s.score, hits: s.hits };
   }
-  const top3 = ranked.slice(0, 3).map(function (s) { return entry(s, "exploit"); });
+  const top3 = topCandidates.slice(0, 3).map(function (s) { return entry(s, "exploit"); });
   const topNames = top3.map(function (e) { return e.dish.name; });
-  const freshPool = ranked.filter(function (s) {
-    return history.indexOf(s.dish.name) < 0 && topNames.indexOf(s.dish.name) < 0;
+  const freshRemaining = qualifiedFresh.filter(function (s) {
+    return topNames.indexOf(s.dish.name) < 0;
   });
-  const exploreEntry = freshPool.length ? entry(freshPool[0], "explore") : null;
+  const exploreEntry = freshRemaining.length ? entry(freshRemaining[0], "explore") : null;
 
-  // 3. 探索分支（掷骰子）——保持原有 dish/strategy 语义
+  // 3. 探索分支（掷骰子）——从合格池且没吃过的菜里随机
   const isExplore = Math.random() < exploreRate;
   let strategy = "exploit";
   let chosen;
 
   if (isExplore) {
-    // 从候选池里剔除吃过的菜
-    const fresh = pool.filter(d => !history.includes(d.name));
-    if (fresh.length) {
-      // 从没吃过的里面，挑分数最高的（避免纯随机推出离谱的菜）
-      const freshScored = scored.filter(s => fresh.some(f => f.name === s.dish.name));
-      const freshBest = Math.max(...freshScored.map(s => s.score));
-      const freshTop = freshScored.filter(s => s.score === freshBest);
-      chosen = freshTop[Math.floor(Math.random() * freshTop.length)];
+    if (qualifiedFresh.length) {
+      chosen = qualifiedFresh[Math.floor(Math.random() * qualifiedFresh.length)];
       strategy = "explore";
     }
   }
 
-  // 4. 如果没探索，或者探索失败（都吃过了），走利用分支
+  // 4. 没探索或探索失败（都吃过了），走利用分支
+  //    dish/debug 旧契约保留最高分同分随机；界面展示用 top/explore 的合格池随机结果
   if (!chosen) {
     const bestScore = Math.max(...scored.map(s => s.score));
     const topScored = scored.filter(s => s.score === bestScore);

@@ -2,7 +2,7 @@
 
 流程（docs/33 §4.3、docs/34 §3.1）：
 1) 读当前用户画像 + 全部可见菜（fetch_dishes）
-2) 规则预筛：filter_dishes（硬忌口过滤）→ 空则放宽预算再筛 → score_dish 打分 → 取前 40 作为候选
+2) 规则预筛：filter_dishes（硬忌口过滤）→ 空则放宽预算再筛 → score_dish 打分 → 取合格池随机 40 道作为候选
 3) 拼 prompt（prompts.py）→ llm.complete_json(SYSTEM_CHAT, user, meta={"candidates": ...})
 4) 校验模型输出：top 1~3 条、dish_id 必须在候选 id 集合内且不重复；explore 非 null 时也在候选里且不与 top 重复
 5) 任一步失败（无 key/超时/HTTP 错/坏 JSON/校验失败）→ 回退 rules.recommend，source 保持 rule/none，model=None
@@ -51,10 +51,13 @@ def _fallback(profile: dict, dishes: list[dict], opts: dict, err: Exception | No
     if res.get("source") == "none" or res.get("dish") is None:
         base = _empty_menu_response()
         return base
+    # 对话回复文案对齐 top[0]（3+1 第一张卡），避免随机 top 与文案指向不同菜
+    top = res.get("top") or []
+    reason_text = (top[0].get("reason") if top else None) or res.get("reason") or ""
     if err is not None and "限流" in str(err):
-        res["reply"] = "模型暂时不可用（模型调用受限流，请稍后再试），先用规则为你推荐：" + (res.get("reason") or "")
+        res["reply"] = "模型暂时不可用（模型调用受限流，请稍后再试），先用规则为你推荐：" + reason_text
     else:
-        res["reply"] = "模型暂时不可用，先用规则为你推荐：" + (res.get("reason") or "")
+        res["reply"] = "模型暂时不可用，先用规则为你推荐：" + reason_text
     res["model"] = None
     return res
 
@@ -161,13 +164,15 @@ def chat_recommend(req: ChatIn):
     if not pool:
         return _empty_menu_response()
 
-    # 2) 打分取前 40（同分随机打散，避免总是老菜）
+    # 2) 打分后取「合格池」（≥40 分、无硬忌口；不足 40 分退回最高分档），随机采 40 道作候选；
+    #    避免候选永远是固定最高分，导致模型也只能反复挑同样的几道
     scored = [{"dish": d, **rules.score_dish(d, profile, avoid)} for d in pool]
     scored = [s for s in scored if not s.get("rejected")]
     if not scored:
         return _empty_menu_response()
-    scored.sort(key=lambda s: (s["score"], random.random()), reverse=True)
-    top_scored = scored[:MAX_CANDIDATES]
+    qualified = rules.qualified_scored(scored)
+    random.shuffle(qualified)
+    top_scored = qualified[:MAX_CANDIDATES]
 
     candidates = [{"id": s["dish"]["id"], "dish": s["dish"]} for s in top_scored]
     cand_map = {s["dish"]["id"]: s["dish"] for s in top_scored}

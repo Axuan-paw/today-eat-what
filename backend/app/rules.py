@@ -16,6 +16,9 @@ import random
 
 EXPLORE_RATE_DEFAULT = 0.15
 MEAL_PERIOD_BONUS = 15
+# V3 推荐多样化：达到这条分数线且无硬忌口/硬违规的菜进入「合格池」，从中随机抽取 3+1，
+# 不再固定推最高分的 3 道。40 分大致 = 命中 2 条主要偏好（如减脂25+心情15，或菜系20+口味15）。
+QUALIFIED_MIN_SCORE = 40
 
 
 def merge_avoid(profile: dict) -> dict[str, list[str]]:
@@ -126,6 +129,24 @@ def build_reason(hits: list[str], strategy: str) -> str:
     return "；".join(hits[:3])
 
 
+def qualified_scored(scored: list[dict]) -> list[dict]:
+    """返回「分数合格池」：排除硬忌口命中（rejected），且 score ≥ QUALIFIED_MIN_SCORE。
+
+    如果没有任何菜达到 40 分（例如只选了单一偏好，或完全没设偏好得分为 0），
+    退回最高分档随机（best>0 的同分菜；best<=0 则全部非违规菜），避免推荐为空或固定为空。
+    """
+    valid = [s for s in scored if not s.get("rejected")]
+    if not valid:
+        return []
+    qualified = [s for s in valid if s["score"] >= QUALIFIED_MIN_SCORE]
+    if qualified:
+        return qualified
+    best = max(s["score"] for s in valid)
+    if best > 0:
+        return [s for s in valid if s["score"] == best]
+    return valid
+
+
 def filter_dishes(dishes: list[dict], profile: dict) -> list[dict]:
     """统一过滤：硬忌口 / 菜系（非"不限"时）/ 预算。"""
     hard = merge_avoid(profile)["hard"]
@@ -171,9 +192,15 @@ def recommend(profile: dict, dishes: list[dict], opts: dict | None = None) -> di
     # 2. 打分
     scored = [{"dish": d, **score_dish(d, profile, avoid)} for d in pool]
 
-    # 2.1 【3+1 推荐 · 2026-12-30】按分降序（同分随机打散），取前 3 名 + 1 道惊喜
-    #     惊喜 = 没吃过（不在 history 里）、且不在前三名里的最高分菜
-    ranked = sorted(scored, key=lambda s: (s["score"], random.random()), reverse=True)
+    # 2.1 【V3 推荐多样化 · 2026-12-31】先取「合格池」= 非硬忌口且 score ≥ 40；
+    #     不够 40 分时退回最高分档。top3 从合格池随机抽（优先没吃过的，仍不足再用吃过的补满），
+    #     惊喜 = 合格池里没吃过、且不在本次 top3 的随机一道；不再永远固定最高分的 3 道。
+    qualified = qualified_scored(scored)
+    random.shuffle(qualified)
+    qualified_fresh = [s for s in qualified if s["dish"].get("name") not in history]
+    qualified_eaten = [s for s in qualified if s["dish"].get("name") in history]
+    top_candidates = qualified_fresh + qualified_eaten
+    top_sel = top_candidates[:3]
 
     def _entry(s: dict, strategy_flag: str) -> dict:
         return {
@@ -183,13 +210,10 @@ def recommend(profile: dict, dishes: list[dict], opts: dict | None = None) -> di
             "hits": s["hits"],
         }
 
-    top3 = [_entry(s, "exploit") for s in ranked[:3]]
+    top3 = [_entry(s, "exploit") for s in top_sel]
     top_names = {e["dish"].get("name") for e in top3}
-    fresh_3plus1 = [
-        s for s in ranked
-        if s["dish"].get("name") not in history and s["dish"].get("name") not in top_names
-    ]
-    explore_entry = _entry(fresh_3plus1[0], "explore") if fresh_3plus1 else None
+    fresh_remaining = [s for s in qualified_fresh if s["dish"].get("name") not in top_names]
+    explore_entry = _entry(random.choice(fresh_remaining), "explore") if fresh_remaining else None
 
     # 3. 探索分支（掷骰子）
     is_explore = random.random() < explore_rate
@@ -197,16 +221,15 @@ def recommend(profile: dict, dishes: list[dict], opts: dict | None = None) -> di
     chosen: dict | None = None
 
     if is_explore:
-        fresh = [d for d in pool if d.get("name") not in history]
+        # 从「合格池且没吃过」里随机，而不是固定取最高分；硬忌口在 filter_dishes 已剔除
+        fresh = qualified_fresh
         if fresh:
-            fresh_names = {f.get("name") for f in fresh}
-            fresh_scored = [s for s in scored if s["dish"].get("name") in fresh_names]
-            fresh_best = max(s["score"] for s in fresh_scored)
-            fresh_top = [s for s in fresh_scored if s["score"] == fresh_best]
-            chosen = random.choice(fresh_top)
+            chosen = random.choice(fresh)
             strategy = "explore"
 
     # 4. 没探索或探索失败（都吃过了）→ 利用分支
+    #    dish/debug 旧契约仍保留最高分同分随机（界面展示用 top/explore 合格池随机结果）
+    #    最高分同分档必然在合格池内（qualified 非空），因此这条分支一定能选出菜
     if chosen is None:
         best = max(s["score"] for s in scored)
         top = [s for s in scored if s["score"] == best]
