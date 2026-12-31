@@ -242,7 +242,7 @@ def main() -> int:
         f"top={[(e['dish']['name'], e.get('tier'), e['score']) for e in res_t['top']]} explore={explore_t and (explore_t['dish']['name'], explore_t.get('tier'))}",
     )
 
-    # 13.1) 三档充足时的槽位概率（第2道 优40/标50/合10；第3道 优35/标40/合25；优秀缺失向下顺延）
+    # 13.1) 三档充足时的槽位概率（第2道 优40/标50/合10；第3道 优35/标40/合25；缺失档按其余档原权重比例归一化）
     from collections import Counter
 
     menu_dist = (
@@ -291,9 +291,9 @@ def main() -> int:
             sp3[ts[2]] += 1
     sp2_std, sp3_std = sp2["standard"] / N_SP, sp3["standard"] / N_SP
     check(
-        "优秀缺失向下顺延（N=3000）：第1道 100% 标准；第2道≈标准90/合格10；第3道≈标准75/合格25",
+        "优秀缺失按剩余档位原权重比例归一化（N=3000）：第1道 100% 标准；第2道≈标准83.3/合格16.7；第3道≈标准61.5/合格38.5",
         sp_first_std == N_SP
-        and abs(sp2_std - 0.90) <= 0.04 and abs(sp3_std - 0.75) <= 0.04,
+        and abs(sp2_std - 50 / 60) <= 0.04 and abs(sp3_std - 40 / 65) <= 0.04,
         f"first_std={sp_first_std}/{N_SP} slot2_std={sp2_std:.3f} slot3_std={sp3_std:.3f}",
     )
     check(

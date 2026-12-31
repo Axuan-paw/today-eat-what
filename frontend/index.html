@@ -1313,7 +1313,8 @@ const GRADE_PASS_PCT = 60;
 const INCOMPLETE_DEFAULT_PCT = 65;
 const INCOMPLETE_DEFAULT_HIT = "标签待补全，按默认中等匹配暂估";
 // 3 道主推的档位概率（与后端 rules.TOP_TIER_WEIGHTS 同款）：
-// 第 1 道 100% 优秀→缺则降级；第 2 道 优40/标50/合10；第 3 道 优35/标40/合25；缺失档位权重向下顺延
+// 第 1 道 100% 优秀→缺则降级；第 2 道 优40/标50/合10；第 3 道 优35/标40/合25；
+// 某档缺失或被抽空时，其余档位按各自原始权重比例重新归一化（第2道无优秀 → 标准83.3%/合格16.7%；第3道无优秀 → 标准61.5%/合格38.5%）
 const TOP_TIER_WEIGHTS = {
   1: { excellent: 100, standard: 0, pass: 0 },
   2: { excellent: 40, standard: 50, pass: 10 },
@@ -1443,27 +1444,24 @@ function buildTierPools(eligible, history, recentShown) {
 }
 
 function pickWeightedTier(pools, weights) {
-  const available = ["excellent", "standard", "pass", "fallback"].filter(function (t) { return (pools[t] || []).length > 0; });
-  if (!available.length) return null;
+  const available = TIER_ORDER.filter(function (t) { return (pools[t] || []).length > 0; });
+  if (!available.length) return (pools.fallback || []).length > 0 ? "fallback" : null;
   const effective = {};
-  let carry = 0;
-  TIER_ORDER.forEach(function (tier) {
-    const weight = (weights[tier] || 0) + carry;
-    carry = 0;
-    if (available.indexOf(tier) >= 0) effective[tier] = weight;
-    else carry = weight;
+  let total = 0;
+  available.forEach(function (t) {
+    const w = Math.max(0, Number(weights[t] || 0));
+    effective[t] = w;
+    total += w;
   });
-  const effTiers = TIER_ORDER.filter(function (t) { return effective[t] != null; });
-  if (!effTiers.length) return available[Math.floor(Math.random() * available.length)];
-  const total = effTiers.reduce(function (sum, t) { return sum + effective[t]; }, 0);
-  if (total <= 0) return effTiers[0];
+  if (total <= 0) return available[0]; // 第1道无优秀：按档位顺序降级（标准→合格）
   let roll = Math.random() * total;
-  for (let i = 0; i < effTiers.length; i++) {
-    const t = effTiers[i];
-    if (roll < effective[t]) return t;
+  for (let i = 0; i < available.length; i++) {
+    const t = available[i];
+    if (effective[t] > 0 && roll < effective[t]) return t;
     roll -= effective[t];
   }
-  return effTiers[effTiers.length - 1];
+  const positives = available.filter(function (t) { return effective[t] > 0; });
+  return positives[positives.length - 1];
 }
 
 function pickForSlot(pools, weights) {

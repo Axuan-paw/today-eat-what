@@ -276,9 +276,9 @@ def _ordered_with_recent(eligible: list[dict], history: list[str], recent_shown:
     return _balanced_tier_order(eligible, history, recent_shown)
 
 
-# 3 道主推的档位概率（2026-12-31 晚调整）：第 1 道有优秀必 100% 优秀，无则依次降级；
-# 第 2 道 40/50/10（优秀/标准/合格）；第 3 道 35/40/25。某档缺失时把其权重依次向下推到下一档，
-# 某档被前面的槽位抽空后，后续槽位按当前剩余档位重新套用同一规则。
+# 3 道主推的档位概率（2026-12-31 晚调整）：第 1 道有优秀必 100% 优秀，无则依次降级；第 2 道 40/50/10（优秀/标准/合格）；第 3 道 35/40/25。
+# 某档缺失或被前面槽位抽空时，只在仍可用的档位之间按各自原始权重比例重新归一化
+# （例：第2道无优秀 → 标准:合格 = 50:10 = 83.3%:16.7%；第3道无优秀 → 40:25 = 61.5%:38.5%）。
 TOP_TIER_WEIGHTS = {
     1: {"excellent": 100, "standard": 0, "pass": 0},
     2: {"excellent": 40, "standard": 50, "pass": 10},
@@ -303,33 +303,30 @@ def _build_tier_pools(eligible: list[dict], history: list[str], recent_shown: li
 
 
 def _pick_weighted_tier(pools: dict[str, list[dict]], weights: dict[str, float]) -> str | None:
-    """按权重选档；缺失档位的权重依次向下推（优秀→标准→合格），某一档被抽空后同理。"""
-    available = [t for t in (*TIER_ORDER, "fallback") if pools.get(t)]
+    """按可用档位的原始权重比例选档。
+
+    三档都有菜时直接按原始权重；某档缺菜或已被前面槽位抽空时，剔除该档，剩余档位按
+    各自原始权重比例归一化（不是把缺失档权重全推给下一档）。例：第 2 道无优秀时
+    标准50:合格10 → 83.3%:16.7%；第 3 道无优秀时 标准40:合格25 → 61.5%:38.5%。
+    若可用档位权重全为 0（第 1 道无优秀），按 优秀→标准→合格 顺序取第一个可用档位；
+    只剩 fallback 池时返回 fallback。
+    """
+    available = [t for t in TIER_ORDER if pools.get(t)]
     if not available:
-        return None
-    avail_set = set(available)
-    effective: dict[str, float] = {}
-    carry = 0.0
-    for tier in TIER_ORDER:
-        weight = float(weights.get(tier, 0)) + carry
-        carry = 0.0
-        if tier in avail_set:
-            effective[tier] = weight
-        else:
-            carry = weight
-    if not effective:
-        return random.choice(available)
+        return "fallback" if pools.get("fallback") else None
+    effective = {t: max(0.0, float(weights.get(t, 0) or 0)) for t in available}
     total = sum(effective.values())
     if total <= 0:
-        return next(t for t in TIER_ORDER if t in effective)
+        # 第 1 道权重 100/0/0：优秀缺失时按档位顺序降级（标准优先，其次合格）
+        return available[0]
     roll = random.random() * total
-    for tier in TIER_ORDER:
-        if tier not in effective:
-            continue
-        if roll < effective[tier]:
+    for tier in available:
+        w = effective[tier]
+        if w > 0 and roll < w:
             return tier
-        roll -= effective[tier]
-    return next(t for t in reversed(TIER_ORDER) if t in effective)
+        roll -= w
+    positives = [t for t in available if effective[t] > 0]
+    return positives[-1]
 
 
 def _pick_for_slot(pools: dict[str, list[dict]], weights: dict[str, float]) -> dict | None:
