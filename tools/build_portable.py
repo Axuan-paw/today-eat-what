@@ -4,8 +4,8 @@
     backend\\.venv\\Scripts\\python.exe tools\\build_portable.py
 
 产物：
-    dist\\今天吃什么-v4.6-便携启动包\\
-    dist\\今天吃什么-v4.6-便携启动包.zip
+    dist\\今天吃什么-v4.7-便携启动包\\
+    dist\\今天吃什么-v4.7-便携启动包.zip
 
 说明：不打包 backend/.env、frontend/config.local.js、截图、.tmpcheck、docs、tests、db。
 """
@@ -23,7 +23,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PKG_NAME = "今天吃什么-v4.6-便携启动包"
+PKG_NAME = "今天吃什么-v4.7-便携启动包"
 DIST = ROOT / "dist"
 OUT = DIST / PKG_NAME
 ZIP_PATH = DIST / f"{PKG_NAME}.zip"
