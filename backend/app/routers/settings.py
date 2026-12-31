@@ -1,9 +1,13 @@
 """设置路由：/api/settings/llm
 
-GET  /api/settings/llm          读取模型配置（api_key 只回 api_key_set，不回字面量）
-PUT  /api/settings/llm          局部更新 backend/.env 中的 LLM_* / VISION_* 键
+GET  /api/settings/llm          读取当前身份的模型配置（api_key 只回 api_key_set，不回字面量）
+PUT  /api/settings/llm          局部更新：登录用户写 user_private_settings；匿名写内存临时桶（30 分钟 TTL）
 POST /api/settings/llm/test     发一个最小 chat 请求测试连通性（≤10s），返回 {ok, detail}
 GET  /api/settings/llm/usage    近 N 天模型调用用量/成本（有 token 按当前用户，无 token 全局）
+DELETE /api/settings/llm/temp   匿名：立即清理临时配置（“直接关闭”）
+POST /api/settings/llm/temp/close  匿名：页面离开 beacon 清理（POST + ?anon_id=...，仅能删临时配置）
+POST /api/settings/llm/temp/extend  匿名：把临时配置 TTL 重置为 30 分钟（“临时存 30 分钟”）
+POST /api/settings/llm/claim    登录后认领当前匿名临时配置到账号私有表（已有账号配置则不覆盖）
 
 M3-e：/test 也统一走 llm 的治理层（超时/重试/限流/llm_call_log，purpose="test"），mock 模式同样记一行日志。
 """
@@ -32,16 +36,42 @@ class LLMSettingsPatch(BaseModel):
     vision_api_key: Optional[str] = Field(default=None, max_length=300)
 
 
-@router.get("/llm", summary="读取模型配置（脱敏，不回显 key）")
+@router.get("/llm", summary="读取当前身份的模型配置（脱敏，不回显 key）")
 def get_llm_settings():
     return settings.get_llm_settings()
 
 
-@router.put("/llm", summary="保存模型配置到 backend/.env（只改传入的键）")
+@router.put("/llm", summary="保存当前身份的模型配置（登录写账号隐私表；匿名写内存临时桶）")
 def put_llm_settings(patch: LLMSettingsPatch):
     data = patch.model_dump(exclude_unset=True)
     try:
         return settings.update_llm_settings(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@router.delete("/llm/temp", summary="匿名：立即清理临时模型配置（直接关闭）")
+def delete_llm_temp_settings():
+    return settings.clear_anon_settings()
+
+
+@router.post("/llm/temp/close", summary="匿名：页面离开 beacon 清理临时模型配置")
+def close_llm_temp_settings(anon_id: Optional[str] = Query(default=None, max_length=64)):
+    return settings.clear_anon_settings(anon_id)
+
+
+@router.post("/llm/temp/extend", summary="匿名：把临时模型配置延长 30 分钟")
+def extend_llm_temp_settings():
+    return settings.extend_anon_settings()
+
+
+@router.post("/llm/claim", summary="登录后把当前匿名临时配置保存到账号隐私信息")
+def claim_llm_settings():
+    uid = current_user_id.get()
+    if uid is None:
+        raise HTTPException(status_code=401, detail="未登录")
+    try:
+        return settings.claim_anon_settings(uid)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 

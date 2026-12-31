@@ -4,10 +4,11 @@
 -- 日期：2026-10-13
 -- 依据：docs/01-核心契约/01-设计终稿.md §7.1（V2-B 表设计修订 · HP-V22）
 --
--- 表清单（共 10 张）
+-- 表清单（V2 初版 10 张 + V3 登录会话/调用日志 2 张 + V4 推荐反馈 1 张 + V4.1 用户私有模型配置 1 张 = 现共 14 张）
 --   基础表 3：users / dishes / tags
 --   从表   4：user_profiles / dining_companions / dish_options / pick_history
 --   中间表 3：dish_tags / companion_avoid_tags / user_preference_tags
+--   安全/治理/记忆 4：user_sessions / llm_call_log / recommendation_feedback / user_private_settings
 --
 -- 【执行前须知】执行本脚本要项目负责人明确同意：
 --   1) 脚本含 CREATE DATABASE，会在 MySQL 里新建一个库（不动现有任何数据）
@@ -252,11 +253,33 @@ CREATE TABLE recommendation_feedback (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='推荐反馈（就吃这个/不感兴趣/换一批）';
 
 
+-- ------------------------------------------------------------
+-- 12. user_private_settings 用户私有模型配置（V4.1）
+--     一人一条；存该用户自己的模型配置与 API Key（隐私信息）。
+--     接口永不回显 Key 字面量；匿名临时 Key 仅在服务端内存暂存 30 分钟，不落此表。
+-- ------------------------------------------------------------
+CREATE TABLE user_private_settings (
+  user_id           INT NOT NULL PRIMARY KEY COMMENT '所属用户 → users.id，一人一条',
+  llm_provider      VARCHAR(20) NOT NULL DEFAULT 'deepseek' COMMENT '文本模型 provider',
+  llm_base_url      VARCHAR(300) NOT NULL DEFAULT '' COMMENT '文本模型 Base URL',
+  llm_model         VARCHAR(100) NOT NULL DEFAULT '' COMMENT '文本模型名',
+  llm_api_key       VARCHAR(300) NULL COMMENT '文本模型 API Key（隐私信息，仅后端使用）',
+  vision_provider   VARCHAR(20) NOT NULL DEFAULT '' COMMENT '视觉模型 provider；空=复用文本',
+  vision_model      VARCHAR(100) NOT NULL DEFAULT '' COMMENT '视觉模型名',
+  vision_base_url   VARCHAR(300) NOT NULL DEFAULT '' COMMENT '视觉模型 Base URL',
+  vision_api_key    VARCHAR(300) NULL COMMENT '视觉模型 API Key（隐私信息，仅后端使用）',
+  created_at        DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  updated_at        DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后更新时间',
+  CONSTRAINT fk_user_private_settings_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户私有模型配置与 API Key（隐私信息，仅本人读写）';
+
+
 -- ============================================================
 -- 执行后的自查（手动跑这几条，别猜）
---   SHOW TABLES;                                   -- 应该正好 13 张（含 user_sessions、llm_call_log、recommendation_feedback）
+--   SHOW TABLES;                                   -- 应该正好 14 张（含 user_sessions、llm_call_log、recommendation_feedback、user_private_settings）
 --   SELECT COUNT(*) FROM information_schema.tables
---     WHERE table_schema='today_eat_what';         -- 应该返回 13
+--     WHERE table_schema='today_eat_what';         -- 应该返回 14
 --   SHOW CREATE TABLE user_profiles;               -- 看 user_id 是不是既 PK 又 FK
 --   SHOW CREATE TABLE dish_tags;                   -- 看联合主键和两个外键
+--   SHOW CREATE TABLE user_private_settings;       -- 看 user_id 为 PK 且 FK ON DELETE CASCADE
 -- ============================================================

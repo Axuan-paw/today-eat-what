@@ -28,6 +28,18 @@ _login_failures: dict[str, list[float]] = {}
 
 # 当前请求所属用户 id；None = 匿名（按旧行为落到默认用户）
 current_user_id: ContextVar[int | None] = ContextVar("current_user_id", default=None)
+# 匿名客户端临时标识（X-Anon-Id 头；只用于匿名模型 Key 的内存暂存，不是认证凭证）
+current_anon_id: ContextVar[str | None] = ContextVar("current_anon_id", default=None)
+
+
+def sanitize_anon_id(value: str | None) -> str | None:
+    """匿名客户端 id 只允许 1~64 位字母/数字/下划线/短横线，防注入与超长。"""
+    text = (value or "").strip()
+    if not text or len(text) > 64:
+        return None
+    if all(ch.isalnum() or ch in ("_", "-") for ch in text):
+        return text
+    return None
 
 
 def hash_password(password: str) -> str:

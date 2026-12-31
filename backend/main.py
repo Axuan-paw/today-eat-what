@@ -35,16 +35,22 @@ async def attach_current_user(request: Request, call_next):
     header = request.headers.get("authorization") or ""
     if header.lower().startswith("bearer "):
         token = header[7:].strip() or None
+    anon_id = auth_utils.sanitize_anon_id(request.headers.get("x-anon-id"))
     reset_token = None
+    reset_anon = None
     if token:
         uid = auth_utils.resolve_token(token)
         if uid is not None:
             reset_token = auth_utils.current_user_id.set(uid)
+    if anon_id:
+        reset_anon = auth_utils.current_anon_id.set(anon_id)
     try:
         return await call_next(request)
     finally:
         if reset_token is not None:
             auth_utils.current_user_id.reset(reset_token)
+        if reset_anon is not None:
+            auth_utils.current_anon_id.reset(reset_anon)
 
 
 app.include_router(dishes.router)

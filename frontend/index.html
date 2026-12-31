@@ -178,6 +178,10 @@
   .brand-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
   .brand-row h1 { font-size: 22px; margin: 0; color: #4a2f18; letter-spacing: 2px; }
   .brand-row .ver { font-size: 11px; color: var(--accent2); background: var(--accent-soft); border: 1px solid #f0d3ad; padding: 2px 8px; border-radius: 999px; }
+  .model-switch { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #7a5c3a; background: var(--card2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 6px 2px 9px; white-space: nowrap; flex: 0 0 auto; }
+  .model-switch select { border: 0; background: transparent; color: #6b4b2c; font-size: 11px; font-family: inherit; max-width: 140px; outline: none; cursor: pointer; padding: 0; }
+  .anon-key-card { border-color: #f0d3ad; background: #fffaf1; }
+  .anon-key-card[hidden] { display: none !important; }
   .avoid-banner { font-size: 12px; border-radius: 10px; padding: 7px 10px; line-height: 1.5; }
   .avoid-banner.danger { background: #fdece8; color: #a03622; border: 1px solid #f2c1b6; }
   .avoid-banner.ok { background: var(--card2); color: var(--muted); border: 1px solid var(--line); }
@@ -280,7 +284,18 @@
     <!-- ================= 对话主界面 ================= -->
     <section class="view view-chat" id="view-chat">
       <div class="chat-top">
-        <div class="brand-row"><h1>今天吃什么</h1><span class="ver">V3 · 说一句话就行</span><span class="ver" id="whoami">匿名模式</span></div>
+        <div class="brand-row"><h1>今天吃什么</h1><span class="ver">V3 · 说一句话就行</span><span class="ver" id="whoami">匿名模式</span>
+          <label class="model-switch" title="快速切换模型（保存到当前身份配置）"><span>模型</span>
+            <select id="quickModel" aria-label="快速切换模型">
+              <option value="deepseek">DeepSeek</option>
+              <option value="kimi">Kimi</option>
+              <option value="openai">OpenAI</option>
+              <option value="ollama">本地 Ollama</option>
+              <option value="custom">自定义</option>
+            </select>
+          </label>
+          <span class="ver" id="quickModelHint" title="当前模型与 Key 状态">检测中…</span>
+        </div>
         <div class="avoid-banner ok" id="avoidBanner">正在读取忌口设置…</div>
       </div>
       <div class="chat-scroll" id="chatScroll">
@@ -662,10 +677,19 @@
           </div>
           <div class="hint settings-msg" id="authMsg"></div>
         </div>
-        <div class="hint">不登录 = 匿名（沿用默认用户，体验和旧版一致）；登录后只读写自己的画像、忌口、饭搭子和最近记录（token 存浏览器本地，7 天有效）。模型配置是部署级共享，不按用户隔离。</div>
+        <div class="hint">不登录 = 匿名（沿用默认用户，体验和旧版一致）；登录后只读写自己的画像、忌口、饭搭子和最近记录（token 存浏览器本地，7 天有效）。整套模型配置与 API Key 登录后保存在你的账号隐私信息中（一人一份、仅本人使用、不回显）；匿名时仅临时保存 30 分钟，不写 .env / 数据库。</div>
+      </div>
+      <div class="card anon-key-card" id="anonKeyCard" hidden>
+        <div class="card-title">🔒 匿名 API Key 临时保存 <span class="badge" id="anonKeyBadge">30 分钟</span></div>
+        <div class="hint" id="anonKeyMsg">你当前未登录：刚才填写的 API Key 只暂存在服务器内存中，到期自动清理，不会写入 .env 或数据库。</div>
+        <div class="row-actions">
+          <button class="btn ghost small" id="anonKeyClear" type="button">直接关闭（立即清理）</button>
+          <button class="btn ghost small" id="anonKeyExtend" type="button">临时存 30 分钟</button>
+          <button class="btn primary small" id="anonKeyLogin" type="button">立即登录，保存到账户</button>
+        </div>
       </div>
       <div class="card">
-        <div class="card-title">模型配置（OpenAI 兼容接口）</div>
+        <div class="card-title">模型配置（OpenAI 兼容接口 · 按当前身份隔离）</div>
         <div class="form-grid">
           <label class="field"><span>Provider（服务商）</span>
             <select id="setProvider">
@@ -679,7 +703,7 @@
           <label class="field"><span>Base URL</span>
             <input type="text" id="setBaseUrl" placeholder="https://api.deepseek.com/v1" autocomplete="off" />
           </label>
-          <label class="field"><span>API Key（只存后端 .env，不会回显）</span>
+          <label class="field"><span>API Key（登录存账号隐私信息；匿名临时保存，不回显）</span>
             <input type="password" id="setApiKey" placeholder="未设置" autocomplete="new-password" />
           </label>
           <label class="field"><span>模型名</span>
@@ -701,7 +725,7 @@
           <label class="field"><span>视觉 Base URL（可选，留空复用文本接口）</span>
             <input type="text" id="setVisionBaseUrl" placeholder="留空复用上方 Base URL" autocomplete="off" />
           </label>
-          <label class="field"><span>视觉 API Key（可选，只存后端 .env，不回显）</span>
+          <label class="field"><span>视觉 API Key（可选，登录存账号隐私信息 / 匿名临时保存，不回显）</span>
             <input type="password" id="setVisionApiKey" placeholder="留空复用文本 API Key" autocomplete="new-password" />
           </label>
           <div class="row-actions">
@@ -710,7 +734,7 @@
           </div>
           <div class="hint settings-msg" id="settingsMsg"></div>
         </div>
-        <div class="hint">API Key 只保存在本机 <code>backend/.env</code>（已 gitignore）；页面只显示「已设置 / 未设置」。切换 Provider 会自动填入预设地址和模型名，可手改覆盖。</div>
+        <div class="hint">登录后：模型配置与 API Key 保存到你的账号隐私信息（数据库私有表，仅后端使用，接口只显示「已设置 / 未设置」）。匿名时：只临时保存在服务器内存 30 分钟（不写 backend/.env、不写数据库），到期自动清理；可在上方卡片选择立即清理、延长 30 分钟或登录保存到账户。切换 Provider 会自动填入预设地址和模型名，可手改覆盖。</div>
       </div>
       <div class="card" id="usageCard">
         <div class="card-title">近 7 天模型调用用量
@@ -757,9 +781,49 @@ const STORAGE_KEY= "today-eat-what:v2";
 
 // ===== V3.0 M3-d：最简账户（token 存 localStorage；不写进 URL / 不打印） =====
 const AUTH_TOKEN_KEY = "today-eat-what:token";
+const ANON_ID_KEY = "today-eat-what:anon-id";
+const ANON_KEEP_KEY = "today-eat-what:anon-keep";
 let currentUser = null;   // {id, username} | null（null = 匿名，沿用默认用户）
+let anonFallbackId = "";
 function authToken() { try { return localStorage.getItem(AUTH_TOKEN_KEY) || ""; } catch (e) { return ""; } }
 function setAuthToken(t) { try { if (t) localStorage.setItem(AUTH_TOKEN_KEY, t); else localStorage.removeItem(AUTH_TOKEN_KEY); } catch (e) {} }
+// 匿名客户端临时标识：只用于服务端 30 分钟内存暂存的模型 Key 分桶（不是登录凭证）；不用 crypto，兼容旧环境/测试
+function anonId() {
+  try {
+    let v = localStorage.getItem(ANON_ID_KEY) || "";
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(v)) {
+      v = "anon-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+      localStorage.setItem(ANON_ID_KEY, v);
+    }
+    return v;
+  } catch (e) {
+    if (!anonFallbackId) anonFallbackId = "anon-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+    return anonFallbackId;
+  }
+}
+function clearAnonId() {
+  clearAnonKeep();
+  try { localStorage.removeItem(ANON_ID_KEY); } catch (e) {}
+  anonFallbackId = "";
+}
+// 匿名用户在设置页点「临时存 30 分钟」后，记录“关闭页面也保留到截止时间”；否则关闭页面即清理
+function markAnonKeep(seconds) {
+  try {
+    localStorage.setItem(ANON_KEEP_KEY, JSON.stringify({ id: anonId(), until: Date.now() + Math.max(1, Number(seconds || 1800)) * 1000 }));
+  } catch (e) {}
+}
+function clearAnonKeep() {
+  try { localStorage.removeItem(ANON_KEEP_KEY); } catch (e) {}
+}
+function anonKeepActive() {
+  try {
+    const raw = localStorage.getItem(ANON_KEEP_KEY);
+    if (!raw) return false;
+    const o = JSON.parse(raw);
+    if (!o || o.id !== anonId() || Number(o.until || 0) <= Date.now()) { localStorage.removeItem(ANON_KEEP_KEY); return false; }
+    return true;
+  } catch (e) { return false; }
+}
 // 本地缓存按身份隔离：匿名用原键；登录用户用独立键，避免 A 的画像/忌口残留在匿名缓存里
 function stateStorageKey() { return currentUser ? STORAGE_KEY + ":u" + currentUser.id : STORAGE_KEY; }
 
@@ -1009,6 +1073,9 @@ const ApiStore = {
     const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
     const _tk = authToken();
     if (_tk) headers["Authorization"] = "Bearer " + _tk;
+    // 匿名临时模型 Key 的服务端分桶标识（登录后 claim 也需要带旧匿名标识）
+    const _aid = anonId();
+    if (_aid) headers["X-Anon-Id"] = _aid;
     try {
       const res = await fetch(API_BASE + path, {
         ...options,
@@ -2806,6 +2873,9 @@ const SET_PRESETS = {
   ollama: { base_url: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b-instruct" },
   custom: { base_url: "", model: "" }
 };
+const QUICK_MODEL_LABELS = { deepseek: "DeepSeek", kimi: "Kimi", openai: "OpenAI", ollama: "本地 Ollama", custom: "自定义" };
+let quickSettings = null;
+let anonTempActive = false;   // 匿名临时配置里是否确有 Key（关闭页面前提示用）
 
 function setSettingsMsg(text, kind) {
   const el = document.getElementById("settingsMsg");
@@ -2814,27 +2884,130 @@ function setSettingsMsg(text, kind) {
   el.className = "hint settings-msg" + (kind ? " " + kind : "");
 }
 
+function scopeSummary(s) {
+  if (!s) return "";
+  if (s.scope === "anonymous") {
+    const mins = Math.max(1, Math.ceil(Number(s.expires_in || 1800) / 60));
+    if (s.provider === "ollama" && !s.api_key_set) return "匿名临时 · 本地无需 Key";
+    if (s.api_key_set) return "匿名 · 临时 Key（约剩 " + mins + " 分钟）";
+    if (s.deployment_key_set && s.provider === s.deployment_provider) return "匿名 · 沿用部署默认 Key";
+    return "匿名 · 临时配置（未填 Key）";
+  }
+  if (s.scope === "user") {
+    if (s.provider === "ollama" && !s.api_key_set) return "账号 · 本地无需 Key";
+    return s.api_key_set ? "账号已存 Key" : "账号未配置 Key";
+  }
+  return s.api_key_set ? "部署默认 Key" : "未配置 Key";
+}
+
+function effectiveKeyReady(s) {
+  if (!s) return false;
+  if (s.api_key_set) return true;
+  return !!(s.scope === "anonymous" && s.deployment_key_set && s.provider === s.deployment_provider);
+}
+
+function updateAnonKeyCard(s) {
+  const card = document.getElementById("anonKeyCard");
+  const activeScope = !!(s && s.scope === "anonymous");
+  anonTempActive = activeScope && !!(s.api_key_set || s.vision_api_key_set);
+  if (!card) return;
+  card.hidden = !activeScope;
+  if (!activeScope) return;
+  const badge = document.getElementById("anonKeyBadge");
+  const msg = document.getElementById("anonKeyMsg");
+  const mins = Math.max(1, Math.ceil(Number(s.expires_in || 1800) / 60));
+  const keep = anonKeepActive();
+  if (badge) badge.textContent = keep ? ("已选临时存 · 约剩 " + mins + " 分钟") : ("直接关闭会清理 · 约剩 " + mins + " 分钟");
+  if (msg) {
+    msg.textContent = anonTempActive
+      ? (anonKeepActive()
+        ? "已选择临时存 30 分钟：关闭页面后 30 分钟内重新打开仍可复用（服务器内存暂存，不写 .env/数据库，到期自动清理）。"
+        : "你当前未登录：刚才填写的 API Key 只暂存在服务器内存（不写 backend/.env、不写数据库）。现在关闭页面会立即清理；如需复用请选择：")
+      : "你当前未登录：模型配置只暂存在服务器内存 30 分钟（未保存 API Key），到期自动清理。";
+  }
+}
+
+// 把 /api/settings/llm 的脱敏响应同步到主页快速切换、匿名提示卡和设置页表单
+function applyLLMSettings(s, clearMsgs) {
+  if (!s) return;
+  quickSettings = s;
+  const sel = document.getElementById("quickModel");
+  if (sel) {
+    const prov = s.provider || "deepseek";
+    let hasOpt = false;
+    try {
+      hasOpt = Array.prototype.some.call(sel.options || [], function (o) { return o && o.value === prov; });
+    } catch (e) {}
+    sel.value = hasOpt ? prov : "custom";
+  }
+  const hint = document.getElementById("quickModelHint");
+  if (hint) hint.textContent = (QUICK_MODEL_LABELS[s.provider] || s.provider || "模型") + " · " + scopeSummary(s);
+  updateAnonKeyCard(s);
+
+  const provEl = document.getElementById("setProvider");
+  if (provEl) provEl.value = s.provider || "deepseek";
+  const baseEl = document.getElementById("setBaseUrl");
+  if (baseEl) baseEl.value = s.base_url || "";
+  const modelEl = document.getElementById("setModel");
+  if (modelEl) modelEl.value = s.model || "";
+  const vProvEl = document.getElementById("setVisionProvider");
+  if (vProvEl) vProvEl.value = s.vision_provider || "";
+  const vModelEl = document.getElementById("setVisionModel");
+  if (vModelEl) vModelEl.value = s.vision_model || "";
+  const vBaseEl = document.getElementById("setVisionBaseUrl");
+  if (vBaseEl) vBaseEl.value = s.vision_base_url || "";
+  const keyEl = document.getElementById("setApiKey");
+  if (keyEl) {
+    keyEl.value = "";
+    keyEl.placeholder = s.api_key_set ? "已设置（留空表示不修改）" : "未设置（填写后保存）";
+  }
+  const vKeyEl = document.getElementById("setVisionApiKey");
+  if (vKeyEl) {
+    vKeyEl.value = "";
+    vKeyEl.placeholder = s.vision_api_key_set ? "已设置（留空表示不修改）" : "未设置（留空复用文本 Key）";
+  }
+  if (clearMsgs) setSettingsMsg("");
+}
+
 async function loadSettings() {
   try {
     const s = await ApiStore._request("/api/settings/llm", {}, 8000);
-    document.getElementById("setProvider").value = s.provider || "deepseek";
-    document.getElementById("setBaseUrl").value = s.base_url || "";
-    document.getElementById("setModel").value = s.model || "";
-    const vProvEl = document.getElementById("setVisionProvider");
-    if (vProvEl) vProvEl.value = s.vision_provider || "";
-    document.getElementById("setVisionModel").value = s.vision_model || "";
-    document.getElementById("setVisionBaseUrl").value = s.vision_base_url || "";
-    const keyEl = document.getElementById("setApiKey");
-    keyEl.value = "";
-    keyEl.placeholder = s.api_key_set ? "已设置（留空表示不修改）" : "未设置（填写后保存）";
-    const vKeyEl = document.getElementById("setVisionApiKey");
-    if (vKeyEl) {
-      vKeyEl.value = "";
-      vKeyEl.placeholder = s.vision_api_key_set ? "已设置（留空表示不修改）" : "未设置（留空复用文本 Key）";
-    }
-    setSettingsMsg("");
+    applyLLMSettings(s, true);
   } catch (e) {
     setSettingsMsg("后端未连接，暂时无法读取模型设置（" + (e && e.message ? e.message : e) + "）", "err");
+  }
+}
+
+async function loadQuickModel() {
+  try {
+    const s = await ApiStore._request("/api/settings/llm", {}, 8000);
+    applyLLMSettings(s, false);
+  } catch (e) {
+    const hint = document.getElementById("quickModelHint");
+    if (hint) hint.textContent = "模型配置未连接";
+  }
+}
+
+async function onQuickModelChange(e) {
+  const sel = e && e.target ? e.target : document.getElementById("quickModel");
+  if (!sel) return;
+  const prov = sel.value;
+  const p = SET_PRESETS[prov];
+  if (!p) return;
+  const payload = prov === "custom" ? { provider: "custom" } : { provider: prov, base_url: p.base_url, model: p.model };
+  const prev = quickSettings && quickSettings.provider ? quickSettings.provider : "deepseek";
+  try {
+    const s = await ApiStore._request("/api/settings/llm", { method: "PUT", body: JSON.stringify(payload) }, 8000);
+    let notice = "";
+    if (prov === "custom") notice = "请到设置页填写地址/模型/Key";
+    else if (prov !== "ollama" && !effectiveKeyReady(s)) notice = "请去设置页填写 Key";
+    applyLLMSettings(s, false);
+    const hint = document.getElementById("quickModelHint");
+    if (hint) hint.textContent = (QUICK_MODEL_LABELS[s.provider] || s.provider || "模型") + " · " + scopeSummary(s) + (notice ? " · " + notice : "");
+  } catch (err) {
+    if (sel) sel.value = prev;
+    const hint = document.getElementById("quickModelHint");
+    if (hint) hint.textContent = "切换失败：" + (err && err.message ? err.message : err);
   }
 }
 
@@ -2858,17 +3031,50 @@ async function saveSettings() {
   setSettingsMsg("正在保存…");
   try {
     const s = await ApiStore._request("/api/settings/llm", { method: "PUT", body: JSON.stringify(collectSettingsPayload()) }, 8000);
-    document.getElementById("setApiKey").value = "";
-    document.getElementById("setApiKey").placeholder = s.api_key_set ? "已设置（留空表示不修改）" : "未设置（填写后保存）";
-    const vKeyEl = document.getElementById("setVisionApiKey");
-    if (vKeyEl) {
-      vKeyEl.value = "";
-      vKeyEl.placeholder = s.vision_api_key_set ? "已设置（留空表示不修改）" : "未设置（留空复用文本 Key）";
-    }
-    setSettingsMsg("已保存 ✓（API Key 只存在后端 .env，不会回显）", "ok");
+    if (s.scope === "anonymous") clearAnonKeep();
+    applyLLMSettings(s, false);
+    const note = s.scope === "user"
+      ? "已保存到你的账号隐私信息 ✓（API Key 不会回显）"
+      : "已临时保存到服务器内存，30 分钟内有效 ✓（不写 .env / 数据库；直接关闭页面会立即清理，如需复用请点上方「临时存 30 分钟」或登录保存到账号）";
+    setSettingsMsg(note, "ok");
   } catch (e) {
     setSettingsMsg("保存失败：" + (e && e.message ? e.message : e), "err");
   }
+}
+
+async function clearAnonKey() {
+  try {
+    await ApiStore._request("/api/settings/llm/temp", { method: "DELETE" }, 8000);
+    clearAnonKeep();
+    await loadSettings();
+    setSettingsMsg("匿名临时模型配置已清理 ✓（现在可以直接关闭页面）", "ok");
+  } catch (e) {
+    setSettingsMsg("清理失败：" + (e && e.message ? e.message : e), "err");
+  }
+}
+
+async function extendAnonKey() {
+  try {
+    const r = await ApiStore._request("/api/settings/llm/temp/extend", { method: "POST" }, 8000);
+    if (!r || !r.ok) {
+      setSettingsMsg((r && r.detail) || "当前没有可延长的匿名临时配置", "err");
+      return;
+    }
+    markAnonKeep(r.expires_in || 1800);
+    await loadSettings();
+    setSettingsMsg("已临时存 30 分钟 ✓（关闭页面后 30 分钟内可复用；到期自动清理，登录后可保存到账号）", "ok");
+  } catch (e) {
+    setSettingsMsg("延长失败：" + (e && e.message ? e.message : e), "err");
+  }
+}
+
+function promptLoginForAnonKey() {
+  const userEl = document.getElementById("authUsername");
+  if (userEl) {
+    try { if (typeof userEl.scrollIntoView === "function") userEl.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) {}
+    try { if (typeof userEl.focus === "function") userEl.focus(); } catch (e) {}
+  }
+  setAuthMsg("请登录 / 注册：登录成功后会自动把刚才的匿名临时模型配置保存到你的账号隐私信息（账号已有配置时不覆盖）", "ok");
 }
 
 async function testSettings() {
@@ -2976,6 +3182,40 @@ if (visionProviderEl) visionProviderEl.addEventListener("change", function (e) {
 });
 document.getElementById("recommendBtn2").addEventListener("click", onRecommend);
 
+const quickModelEl = document.getElementById("quickModel");
+if (quickModelEl) quickModelEl.addEventListener("change", onQuickModelChange);
+const anonKeyClearEl = document.getElementById("anonKeyClear");
+if (anonKeyClearEl) anonKeyClearEl.addEventListener("click", clearAnonKey);
+const anonKeyExtendEl = document.getElementById("anonKeyExtend");
+if (anonKeyExtendEl) anonKeyExtendEl.addEventListener("click", extendAnonKey);
+const anonKeyLoginEl = document.getElementById("anonKeyLogin");
+if (anonKeyLoginEl) anonKeyLoginEl.addEventListener("click", promptLoginForAnonKey);
+
+// 匿名临时 Key 未登录时关闭标签页/刷新：浏览器原生确认框只能提示（不能放 3 个自定义按钮）；
+// 3 个选择放在设置页的匿名卡片里（直接清理 / 临时存 30 分钟 / 立即登录保存）
+function cleanupAnonOnLeave() {
+  // 未点「临时存 30 分钟」的匿名 Key：离开页面时尽力通知服务器立即清理；TTL 到期也会兜底清理
+  if (!anonTempActive || anonKeepActive()) return;
+  try {
+    const url = API_BASE + "/api/settings/llm/temp/close?anon_id=" + encodeURIComponent(anonId());
+    if (typeof navigator !== "undefined" && navigator && typeof navigator.sendBeacon === "function") {
+      navigator.sendBeacon(url);
+    } else if (typeof fetch === "function") {
+      fetch(url, { method: "POST", keepalive: true }).catch(function () {});
+    }
+  } catch (e) {}
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("beforeunload", function (e) {
+    if (!anonTempActive || anonKeepActive()) return undefined;
+    e.preventDefault();
+    e.returnValue = "匿名 API Key 为临时保存，关闭页面将立即清理；如需复用，请留在此页点「临时存 30 分钟」或登录保存到账户。";
+    return e.returnValue;
+  });
+  window.addEventListener("pagehide", cleanupAnonOnLeave);
+}
+
 // ===== V3.0 M3-d：账户操作（登录 / 注册 / 退出；token 只放 localStorage，不外显） =====
 function setAuthMsg(text, kind) {
   const el = document.getElementById("authMsg");
@@ -3032,19 +3272,30 @@ async function doAuthAction(path) {
     setAuthToken(res.token);
     currentUser = { id: res.user.id, username: res.user.username };
     if (passwordEl) passwordEl.value = "";
-    setAuthMsg(path.endsWith("/register") ? "注册成功，已登录 ✓" : "登录成功 ✓", "ok");
+    let claimNote = "";
+    try {
+      const claim = await ApiStore._request("/api/settings/llm/claim", { method: "POST" }, 8000);
+      if (claim && claim.claimed) claimNote = "；刚才的匿名临时模型配置已保存到你的账号隐私信息";
+    } catch (e) {}
+    clearAnonKeep();
+    setAuthMsg((path.endsWith("/register") ? "注册成功，已登录 ✓" : "登录成功 ✓") + claimNote, "ok");
     await reloadStateForIdentity();
+    await loadSettings();
   } catch (e) {
     setAuthMsg((path.endsWith("/register") ? "注册失败：" : "登录失败：") + (e && e.message ? e.message : e), "err");
   }
 }
 
 async function logoutAuth() {
+  // 先清理当前浏览器匿名桶的临时配置，再轮换匿名标识，避免下一个匿名使用者看到上一个人的临时 Key
+  try { await ApiStore._request("/api/settings/llm/temp", { method: "DELETE" }, 5000); } catch (e) {}
   try { await ApiStore._request("/api/auth/logout", { method: "POST" }, 8000); } catch (e) {}
   setAuthToken("");
   currentUser = null;
+  clearAnonId();
   setAuthMsg("已退出，回到匿名模式（默认用户）", "ok");
   await reloadStateForIdentity();
+  await loadSettings();
 }
 
 // 页面加载时用已存 token 恢复登录态；失效(401)才清 token，网络失败先按匿名展示不清 token
@@ -3083,6 +3334,7 @@ document.getElementById("authLogout").addEventListener("click", logoutAuth);
   showView("chat");
   renderAll();
   updateAuthUI();
+  loadQuickModel();
 })();
 </script>
 </body>
