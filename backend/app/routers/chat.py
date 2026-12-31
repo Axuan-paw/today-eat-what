@@ -13,10 +13,10 @@ V4（M4-b~d）流程：
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .. import db, intent, llm, prompts, rules, settings
+from .. import db, home_prompts, intent, llm, prompts, rules, settings
 from ..repo import fetch_dishes
 from .profile import _current_user_id, _get_profile
 
@@ -38,6 +38,11 @@ class FeedbackIn(BaseModel):
     action: str = Field(min_length=1, max_length=16)
     dish_name: str | None = Field(default=None, max_length=80)
     source: str | None = Field(default=None, max_length=16)
+
+
+@router.get("/home-prompts", summary="首页快捷提问：随机日常问题（有大模型时由模型生成一批后随机抽取）")
+def home_prompts_route(limit: int = Query(home_prompts.DEFAULT_LIMIT, ge=1, le=home_prompts.MAX_LIMIT)):
+    return home_prompts.pick_home_prompts(limit)
 
 
 def _empty_menu_response() -> dict:

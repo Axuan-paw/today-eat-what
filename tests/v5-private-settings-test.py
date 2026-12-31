@@ -427,23 +427,41 @@ def main() -> int:
               claim_none.get("claimed") is False and claim_none.get("reason") == "no_temp",
               f"reason={claim_none.get('reason')}")
 
-        # 切换 Provider：未传新 Key 时清掉旧 Provider 的 Key，避免把 A 家 Key 发给 B 家接口
+        # V4.7 切换 Provider：未传新 Key 时只停用、不删除；原服务商 Key 留在账号 Key 库，切回自动恢复
         anon_switch = "anon-v5-switch-" + run_id
+        key_switch = "sk-v5-switch-" + run_id
         call("PUT", "/api/settings/llm",
-             {"provider": "custom", "base_url": fake_base, "model": "fake-switch", "api_key": "sk-v5-switch-" + run_id},
+             {"provider": "custom", "base_url": fake_base, "model": "fake-switch", "api_key": key_switch},
              anon=anon_switch)
         st, sw_anon = call("PUT", "/api/settings/llm", {"provider": "ollama"}, anon=anon_switch)
-        st, sw_anon_back = call("PUT", "/api/settings/llm", {"provider": "custom", "model": "fake-switch-2"}, anon=anon_switch)
+        st, sw_anon_back = call("PUT", "/api/settings/llm",
+                                {"provider": "custom", "base_url": fake_base, "model": "fake-switch-2"}, anon=anon_switch)
+        st, sw_anon_test = call("POST", "/api/settings/llm/test", {}, anon=anon_switch)
+        lf_sw_anon = last_fake()
         st, sw_a = call("PUT", "/api/settings/llm", {"provider": "ollama"}, token=tok_a)
         with appdb.cursor() as cur:
             cur.execute("SELECT llm_api_key FROM user_private_settings WHERE user_id = %s", (uid_a,))
             sw_a_row = cur.fetchone()
-        check("切换 Provider 未传新 Key：匿名与登录旧 Key 均被清空（不串发给其他服务商）",
+            cur.execute("SELECT api_key FROM user_api_keys WHERE user_id = %s AND kind = 'llm' AND provider = 'custom'", (uid_a,))
+            sw_a_vault = cur.fetchone()
+        st, sw_a_back = call("PUT", "/api/settings/llm",
+                             {"provider": "custom", "base_url": fake_base, "model": "fake-user-a"}, token=tok_a)
+        st, sw_a_test = call("POST", "/api/settings/llm/test", {}, token=tok_a)
+        lf_sw_a = last_fake()
+        check("切换 Provider 未传新 Key：不发给新服务商、Key 留在账号 Key 库，切回自动恢复原 Key",
               sw_anon.get("api_key_set") is False and sw_anon.get("provider") == "ollama"
-              and sw_anon_back.get("api_key_set") is False
+              and "custom" in (sw_anon.get("saved_key_providers") or [])
+              and sw_anon_back.get("api_key_set") is True and sw_anon_test.get("ok") is True
+              and lf_sw_anon.get("authorization") == "Bearer " + key_switch
               and sw_a.get("api_key_set") is False and sw_a.get("provider") == "ollama"
-              and sw_a_row is not None and (sw_a_row.get("llm_api_key") or "") == "",
-              f"anon={sw_anon.get('api_key_set')} back={sw_anon_back.get('api_key_set')} user={sw_a.get('api_key_set')}")
+              and "custom" in (sw_a.get("saved_key_providers") or [])
+              and sw_a_row is not None and (sw_a_row.get("llm_api_key") or "") == ""
+              and sw_a_vault is not None and sw_a_vault.get("api_key") == key_a
+              and sw_a_back.get("api_key_set") is True and sw_a_back.get("provider") == "custom"
+              and sw_a_test.get("ok") is True and lf_sw_a.get("authorization") == "Bearer " + key_a,
+              f"anon={sw_anon.get('api_key_set')} back={sw_anon_back.get('api_key_set')} user_ollama={sw_a.get('api_key_set')} restore={sw_a_back.get('api_key_set')}")
+        # 再切回 ollama（激活列为空），供后面「账号缺 Key 时登录自动补全」分支使用
+        call("PUT", "/api/settings/llm", {"provider": "ollama"}, token=tok_a)
 
         # 账号已有配置行但没有 Key（例如切到 ollama 后旧 Key 被清空）：匿名填了 Key 后登录，应自动补全而不是丢弃
         anon_fix = "anon-v5-fix-" + run_id

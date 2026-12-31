@@ -276,12 +276,30 @@ CREATE TABLE user_private_settings (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户私有模型配置与 API Key（隐私信息，仅本人读写）';
 
 
+-- ------------------------------------------------------------
+-- 13. user_api_keys 账号级 API Key 库（V4.7）
+--     按「用户 + 用途(llm/vision) + 服务商」保留 Key；切换模型/服务商不丢 Key，切回自动恢复。
+--     接口只返回已保存的服务商名称列表，不回显 Key 字面量；db/migration_v6_api_keys.sql 幂等迁移。
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS user_api_keys (
+  user_id    INT NOT NULL COMMENT '所属用户 → users.id',
+  kind       VARCHAR(16) NOT NULL COMMENT '用途：llm=文本模型，vision=独立视觉模型',
+  provider   VARCHAR(20) NOT NULL COMMENT '服务商：deepseek|kimi|openai|ollama|custom',
+  api_key    VARCHAR(300) NOT NULL COMMENT 'API Key（账号隐私信息，不通过接口回显、不写日志）',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后更新时间',
+  PRIMARY KEY (user_id, kind, provider),
+  CONSTRAINT fk_user_api_keys_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='账号级 API Key 库（按服务商分别保留，切换模型不丢 Key）';
+
+
 -- ============================================================
 -- 执行后的自查（手动跑这几条，别猜）
---   SHOW TABLES;                                   -- 应该正好 14 张（含 user_sessions、llm_call_log、recommendation_feedback、user_private_settings）
+--   SHOW TABLES;                                   -- 应该正好 15 张（含 user_sessions、llm_call_log、recommendation_feedback、user_private_settings、user_api_keys）
 --   SELECT COUNT(*) FROM information_schema.tables
---     WHERE table_schema='today_eat_what';         -- 应该返回 14
+--     WHERE table_schema='today_eat_what';         -- 应该返回 15
 --   SHOW CREATE TABLE user_profiles;               -- 看 user_id 是不是既 PK 又 FK
 --   SHOW CREATE TABLE dish_tags;                   -- 看联合主键和两个外键
 --   SHOW CREATE TABLE user_private_settings;       -- 看 user_id 为 PK 且 FK ON DELETE CASCADE
+--   SHOW CREATE TABLE user_api_keys;               -- 看联合主键 (user_id, kind, provider) 与外键
 -- ============================================================

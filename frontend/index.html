@@ -324,11 +324,11 @@
           <div class="welcome-title">今晚想吃什么？</div>
           <div class="welcome-sub">说清口味、忌口、预算、几个人，我帮你挑 3 道最合适 + 1 道惊喜。</div>
           <div class="scene-chips" id="sceneChips">
-            <button class="scene-chip" data-text="一个人随便吃点，简单实惠就行">一个人随便吃点</button>
-            <button class="scene-chip" data-text="四个人聚餐，想多点几道菜，有人不吃辣">四个人聚餐</button>
-            <button class="scene-chip" data-text="今天想解压，想吃点重口过瘾的">想解压</button>
-            <button class="scene-chip" data-text="预算 25 以内，想吃点实惠的">预算 25 以内</button>
-            <button class="scene-chip" data-text="胃不舒服想喝点暖的、清淡的">胃不舒服想喝点暖的</button>
+            <button class="scene-chip" type="button" data-text="一个人随便吃点，简单实惠就行">一个人随便吃点</button>
+            <button class="scene-chip" type="button" data-text="四个人聚餐，想多点几道菜，有人不吃辣">四个人聚餐</button>
+            <button class="scene-chip" type="button" data-text="今天想解压，想吃点重口过瘾的">想解压</button>
+            <button class="scene-chip" type="button" data-text="预算 25 以内，想吃点实惠的">预算 25 以内</button>
+            <button class="scene-chip" type="button" data-text="胃不舒服想喝点暖的、清淡的">胃不舒服想喝点暖的</button>
           </div>
         </div>
         <div class="chat-log" id="chatLog"></div>
@@ -817,6 +817,7 @@
           <label class="field"><span>API Key（登录存账号隐私信息；匿名临时保存，不回显）</span>
             <input type="password" id="setApiKey" placeholder="未设置" autocomplete="new-password" />
           </label>
+          <div class="hint" id="keyVaultHint" style="margin-top:-4px"></div>
           <label class="field"><span>模型名</span>
             <input type="text" id="setModel" placeholder="qwen2.5:7b-instruct" autocomplete="off" />
           </label>
@@ -845,7 +846,7 @@
           </div>
           <div class="hint settings-msg" id="settingsMsg"></div>
         </div>
-        <div class="hint">未接入 API Key 时默认使用本地 Ollama（无需 Key）；本地模型未启动或连接失败时，会自动回退规则引擎并提示你接入 Key。登录后：模型配置与 API Key 保存到你的账号隐私信息（数据库私有表，仅后端使用，接口只显示「已设置 / 未设置」）。<b>外卖识图</b>只支持云端 OpenAI 兼容视觉 API：DeepSeek/Kimi 的通用文本模型不支持图片，请把「视觉 Provider」设为支持图片的云端服务（如 OpenAI）并填写视觉模型/视觉 Key；也可复用本身支持图片的文本模型。未配置视觉模型/Key 时识图会如实提示，不编造结果；本地 Ollama 只用于文本推荐，不启用本地视觉。匿名时：只临时保存在服务器内存 30 分钟（不写 backend/.env、不写数据库），到期自动清理；可在上方卡片选择立即清理、延长 30 分钟或登录保存到账户。切换 Provider 会自动填入预设地址和模型名，可手改覆盖。</div>
+        <div class="hint">未接入 API Key 时默认使用本地 Ollama（无需 Key）；本地模型未启动或连接失败时，会自动回退规则引擎并提示你接入 Key。登录后：模型配置与 API Key 保存到你的账号隐私信息（数据库私有表，仅后端使用，接口只显示「已设置 / 未设置」）。<b>外卖识图</b>只支持云端 OpenAI 兼容视觉 API：DeepSeek/Kimi 的通用文本模型不支持图片，请把「视觉 Provider」设为支持图片的云端服务（如 OpenAI）并填写视觉模型/视觉 Key；也可复用本身支持图片的文本模型。未配置视觉模型/Key 时识图会如实提示，不编造结果；本地 Ollama 只用于文本推荐，不启用本地视觉。匿名时：只临时保存在服务器内存 30 分钟（不写 backend/.env、不写数据库），到期自动清理；可在上方卡片选择立即清理、延长 30 分钟或登录保存到账户。<b>每个服务商的 Key 分开记在账号里：切换模型/服务商不会清空旧 Key，切回会自动恢复，不用反复输入；只有主动清空该服务商的 Key 才会删除。</b>切换 Provider 会自动填入预设地址和模型名，可手改覆盖。</div>
       </div>
       <div class="card" id="usageCard">
         <div class="card-title">近 7 天模型调用用量
@@ -2788,6 +2789,86 @@ function hideChatSuggestions() {
   if (box) box.hidden = true;
 }
 
+// ===== V4.7 首页快捷提问：本地日常题库即时随机 + 后端大模型生成池随机替换 =====
+const HOME_PROMPTS_LOCAL = [
+  { label: "一个人随便吃点", text: "一个人随便吃点，简单实惠就行" },
+  { label: "两个人简单吃", text: "两个人吃，预算 50 以内，家常一点" },
+  { label: "四个人聚餐", text: "四个人聚餐，想多点几道菜，有人不吃辣" },
+  { label: "想解压", text: "今天想解压，想吃点重口过瘾的" },
+  { label: "预算 25 以内", text: "预算 25 以内，想吃点实惠的" },
+  { label: "胃不舒服", text: "胃不舒服想喝点暖的、清淡的" },
+  { label: "下班太累", text: "下班太累了，不想做饭，想吃点省事又热乎的" },
+  { label: "中午带饭", text: "中午想带饭，有没有不容易坨、凉了也好吃的" },
+  { label: "想吃辣", text: "今天嘴馋想吃辣，但别太油" },
+  { label: "想吃清淡", text: "这两天吃腻了，想吃清淡一点的" },
+  { label: "减脂吃啥", text: "想减脂，有没有低脂高蛋白的推荐？" },
+  { label: "熬夜饿了", text: "熬夜有点饿了，想垫垫肚子又不想太撑" },
+  { label: "早上来不及", text: "早上起晚了，有没有十分钟内能搞定的早餐" },
+  { label: "宿舍不开火", text: "宿舍没锅，想找不用开火就能吃的" },
+  { label: "发工资犒劳", text: "今天发工资，想稍微吃好一点犒劳自己" },
+  { label: "有点着凉", text: "有点着凉没胃口，想喝点热汤" },
+  { label: "朋友来家里", text: "朋友来家里坐坐，想点几道好分享的" },
+  { label: "周末早午餐", text: "周末睡到中午，想吃顿早午餐" },
+  { label: "不太能吃辣", text: "想吃川菜但不太能吃辣，有解馋的吗" },
+  { label: "不要香菜", text: "我不吃香菜，推荐的时候帮我避开一下" },
+  { label: "想喝汤", text: "想喝点汤汤水水的，暖胃就行" },
+  { label: "想吃面", text: "今天想吃面，汤面拌面都行" },
+  { label: "下饭菜", text: "想吃米饭，配个下饭的菜" },
+  { label: "下午茶", text: "下午有点困，想点个不太甜的下午茶" },
+  { label: "夜宵", text: "晚上看电影想吃点夜宵，别太油腻" },
+  { label: "不设预算", text: "今天不设预算，想吃点平时舍不得点的" },
+  { label: "肚子不舒服", text: "肚子有点不舒服，想吃点热乎温和的" },
+  { label: "和老人吃", text: "和家里老人一起吃，要软和清淡一点的" },
+  { label: "带小孩吃", text: "带小孩一起吃，不要辣、少刺的最好" },
+  { label: "赶时间", text: "等会儿要出门，想找能快速吃完的" },
+  { label: "换换口味", text: "吃腻了常点的那几家，想换换口味" },
+  { label: "月底省钱", text: "月底了，想吃得实惠一点" },
+  { label: "想吃烧烤", text: "今晚想吃烧烤，有什么搭配不腻的" },
+  { label: "天热没胃口", text: "天有点热，想吃点爽口开胃的" },
+  { label: "一个人做饭", text: "一个人在家，想简单做个菜" }
+];
+let homePromptsSeq = 0;
+
+function randomSamplePrompts(list, n) {
+  const arr = (Array.isArray(list) ? list : []).slice();
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+  }
+  return arr.slice(0, Math.min(n, arr.length));
+}
+
+function renderSceneChips(items) {
+  const box = document.getElementById("sceneChips");
+  if (!box) return;
+  const list = (Array.isArray(items) ? items : []).filter(function (it) {
+    return it && typeof it.label === "string" && it.label.trim() && typeof it.text === "string" && it.text.trim();
+  });
+  if (!list.length) return;
+  box.innerHTML = list.map(function (it) {
+    return '<button class="scene-chip" type="button" data-text="' + esc(it.text.trim()) + '">' + esc(it.label.trim()) + "</button>";
+  }).join("");
+}
+
+async function loadHomePrompts() {
+  const seq = ++homePromptsSeq;
+  // 先立即展示本地随机 6 条，页面不等待；后端返回大模型生成池后再随机替换
+  renderSceneChips(randomSamplePrompts(HOME_PROMPTS_LOCAL, 6));
+  try {
+    const res = await ApiStore._request("/api/chat/home-prompts?limit=6", {}, 35000);
+    if (seq !== homePromptsSeq) return;
+    const items = (res && Array.isArray(res.items)) ? res.items : [];
+    const cleaned = items.filter(function (it) {
+      return it && typeof it.label === "string" && it.label.trim() && typeof it.text === "string" && it.text.trim();
+    }).map(function (it) {
+      return { label: it.label.trim().slice(0, 14), text: it.text.trim().slice(0, 80) };
+    });
+    if (cleaned.length >= 3) renderSceneChips(cleaned.slice(0, 6));
+  } catch (e) {
+    // 后端未连接/超时：保留本地随机结果，不打扰用户
+  }
+}
+
 async function recordFeedback(action, dishName, source) {
   try {
     await ApiStore._request("/api/chat/feedback", {
@@ -3266,21 +3347,61 @@ function setSettingsMsg(text, kind) {
   el.className = "hint settings-msg" + (kind ? " " + kind : "");
 }
 
+function savedProviderNames(list) {
+  return (Array.isArray(list) ? list : []).map(function (p) { return QUICK_MODEL_LABELS[p] || p; }).filter(Boolean).join("、");
+}
+
 function scopeSummary(s) {
   if (!s) return "";
+  const saved = Array.isArray(s.saved_key_providers) ? s.saved_key_providers : [];
+  const savedText = savedProviderNames(saved);
   if (s.scope === "anonymous") {
     const mins = Math.max(1, Math.ceil(Number(s.expires_in || 1800) / 60));
-    if (s.provider === "ollama" && !s.api_key_set) return "匿名 · 本地无需 Key";
+    if (s.provider === "ollama" && !s.api_key_set) return "匿名 · 本地无需 Key" + (saved.length ? "（临时记住 " + savedText + "）" : "");
     if (s.api_key_set) return "匿名 · 临时 Key（约剩 " + mins + " 分钟）";
     if (s.deployment_key_set && s.provider === s.deployment_provider) return "匿名 · 沿用部署默认 Key";
     return "匿名 · 临时配置（未填 Key）";
   }
   if (s.scope === "user") {
-    if (s.provider === "ollama" && !s.api_key_set) return "账号 · 默认本地（无需 Key）";
-    return s.api_key_set ? "账号已存 Key" : "账号未配置 Key";
+    if (s.provider === "ollama" && !s.api_key_set) {
+      return saved.length ? ("账号 · 本地无需 Key（已记住 " + savedText + " Key）") : "账号 · 默认本地（无需 Key）";
+    }
+    if (s.api_key_set) return "账号已存 Key";
+    if (saved.length) return "账号已记住 " + savedText + " Key，切回自动恢复";
+    return "账号未配置 Key";
   }
   if (s.provider === "ollama" && !s.api_key_set) return "默认本地（无需 Key）";
   return s.api_key_set ? "部署默认 Key" : "未配置 Key · 将回退规则";
+}
+
+// V4.7：账号 Key 库提示（只显示已保存的服务商名称，不显示 Key 本体）
+function updateKeyVaultHint(s, providerOverride) {
+  const prov = (providerOverride || (s && s.provider) || "ollama").toLowerCase();
+  const hint = document.getElementById("keyVaultHint");
+  const keyEl = document.getElementById("setApiKey");
+  const saved = (s && Array.isArray(s.saved_key_providers)) ? s.saved_key_providers : [];
+  const vSaved = (s && Array.isArray(s.saved_vision_key_providers)) ? s.saved_vision_key_providers : [];
+  const names = saved.map(function (p) { return QUICK_MODEL_LABELS[p] || p; });
+  const vNames = vSaved.map(function (p) { return QUICK_MODEL_LABELS[p] || p; });
+  if (hint) {
+    let text = "";
+    if (names.length) text = "账号 Key 库已记住：" + names.join("、") + "。切换模型/服务商不会清空，切回自动恢复。";
+    else if (s && s.scope === "user") text = "保存一次 Key 后，换模型或换服务商也会记在账号里，不用反复输入。";
+    else if (s && s.scope === "anonymous") text = "未登录：Key 只临时存 30 分钟；登录后会保存到账号 Key 库。";
+    else text = "每个服务商的 Key 分开保存，切换模型/服务商不会清空。";
+    if (vNames.length) text += " 已保存视觉 Key：" + vNames.join("、") + "。";
+    hint.textContent = text;
+  }
+  if (keyEl) {
+    const provSaved = saved.indexOf(prov) >= 0;
+    if (prov === "ollama") {
+      keyEl.placeholder = names.length ? ("本地无需 Key（已保存 " + names.join("、") + "，切回自动恢复）") : "本地 Ollama 无需 Key";
+    } else if (provSaved) {
+      keyEl.placeholder = "已保存在账号（留空沿用，切换服务商不会丢）";
+    } else {
+      keyEl.placeholder = "未保存过该服务商 Key（填一次就会记住）";
+    }
+  }
 }
 
 function effectiveKeyReady(s) {
@@ -3340,15 +3461,13 @@ function applyLLMSettings(s, clearMsgs) {
   const vBaseEl = document.getElementById("setVisionBaseUrl");
   if (vBaseEl) vBaseEl.value = s.vision_base_url || "";
   const keyEl = document.getElementById("setApiKey");
-  if (keyEl) {
-    keyEl.value = "";
-    keyEl.placeholder = s.api_key_set ? "已设置（留空表示不修改）" : "未设置（填写后保存）";
-  }
+  if (keyEl) keyEl.value = "";
   const vKeyEl = document.getElementById("setVisionApiKey");
   if (vKeyEl) {
     vKeyEl.value = "";
     vKeyEl.placeholder = s.vision_api_key_set ? "已设置（留空表示不修改）" : "未设置（独立视觉 Provider 需单独填写 Key）";
   }
+  updateKeyVaultHint(s, s.provider || "ollama");
   if (clearMsgs) setSettingsMsg("");
 }
 
@@ -3379,20 +3498,19 @@ async function onQuickModelChange(e) {
   if (!p) return;
   const payload = prov === "custom" ? { provider: "custom" } : { provider: prov, base_url: p.base_url, model: p.model };
   const prev = quickSettings && quickSettings.provider ? quickSettings.provider : "ollama";
-  if (prov !== prev && quickSettings && quickSettings.api_key_set) {
-    const okSwitch = (typeof window === "undefined" || typeof window.confirm !== "function")
-      ? true
-      : window.confirm("切换模型服务商会清空当前已保存的 API Key（避免把旧 Key 发给新服务商）。确定切换吗？");
-    if (!okSwitch) { sel.value = prev; return; }
-  }
   try {
     const s = await ApiStore._request("/api/settings/llm", { method: "PUT", body: JSON.stringify(payload) }, 8000);
     let notice = "";
     if (prov === "custom") notice = "请到设置页填写地址/模型/Key";
-    else if (prov !== "ollama" && !effectiveKeyReady(s)) notice = "未填 Key，将使用规则推荐；请去设置页填写 Key";
+    else if (prov !== "ollama" && !effectiveKeyReady(s)) {
+      notice = (Array.isArray(s.saved_key_providers) && s.saved_key_providers.length)
+        ? "这个服务商还没存过 Key（原来的 Key 仍在账号里），去设置页填一次就会记住"
+        : "未填 Key，将使用规则推荐；请去设置页填写 Key";
+    }
     applyLLMSettings(s, false);
     const hint = document.getElementById("quickModelHint");
     if (hint) hint.textContent = (QUICK_MODEL_LABELS[s.provider] || s.provider || "模型") + " · " + scopeSummary(s) + (notice ? " · " + notice : "");
+    if (typeof loadHomePrompts === "function") loadHomePrompts();
   } catch (err) {
     if (sel) sel.value = prev;
     const hint = document.getElementById("quickModelHint");
@@ -3418,32 +3536,16 @@ function collectSettingsPayload() {
 
 async function saveSettings() {
   const payload = collectSettingsPayload();
-  const old = quickSettings || {};
-  const oldProv = (old.provider || "").toLowerCase();
-  const newProv = (payload.provider || "").toLowerCase();
-  if (old.api_key_set && newProv && newProv !== oldProv && !payload.api_key) {
-    const okTextSwitch = (typeof window === "undefined" || typeof window.confirm !== "function")
-      ? true
-      : window.confirm("切换文本模型服务商会清空当前已保存的 API Key（避免把旧 Key 发给新服务商）。确定保存吗？");
-    if (!okTextSwitch) { setSettingsMsg("已取消保存：当前 Key 未变动", "ok"); return; }
-  }
-  const oldVProv = (old.vision_provider || "").toLowerCase();
-  const newVProv = (payload.vision_provider || "").toLowerCase();
-  if (old.vision_api_key_set && newVProv !== oldVProv && !payload.vision_api_key) {
-    const okVisionSwitch = (typeof window === "undefined" || typeof window.confirm !== "function")
-      ? true
-      : window.confirm("修改视觉服务商会清空当前已保存的视觉 API Key。确定保存吗？");
-    if (!okVisionSwitch) { setSettingsMsg("已取消保存：当前视觉 Key 未变动", "ok"); return; }
-  }
   setSettingsMsg("正在保存…");
   try {
     const s = await ApiStore._request("/api/settings/llm", { method: "PUT", body: JSON.stringify(payload) }, 8000);
     if (s.scope === "anonymous") clearAnonKeep();
     applyLLMSettings(s, false);
     const note = s.scope === "user"
-      ? "已保存到你的账号隐私信息 ✓（API Key 不会回显）"
+      ? "已保存到你的账号隐私信息 ✓（Key 已记住，切换模型/服务商不会丢；API Key 不会回显）"
       : "已临时保存到服务器内存，30 分钟内有效 ✓（不写 .env / 数据库；直接关闭页面会立即清理，如需复用请点上方「临时存 30 分钟」或登录保存到账号）";
     setSettingsMsg(note, "ok");
+    if (typeof loadHomePrompts === "function") loadHomePrompts();
   } catch (e) {
     setSettingsMsg("保存失败：" + (e && e.message ? e.message : e), "err");
   }
@@ -3557,12 +3659,13 @@ document.querySelectorAll(".nav-item").forEach(function (btn) {
 document.querySelectorAll("[data-back]").forEach(function (btn) {
   btn.addEventListener("click", function () { showView("chat"); });
 });
-document.querySelectorAll(".scene-chip").forEach(function (btn) {
-  btn.addEventListener("click", function () {
-    const input = document.getElementById("chatInput");
-    if (input) input.value = btn.getAttribute("data-text") || btn.textContent;
-    sendChat();
-  });
+const sceneChipsEl = document.getElementById("sceneChips");
+if (sceneChipsEl) sceneChipsEl.addEventListener("click", function (e) {
+  const btn = e.target && e.target.closest ? e.target.closest(".scene-chip") : null;
+  if (!btn) return;
+  const input = document.getElementById("chatInput");
+  if (input) input.value = btn.getAttribute("data-text") || btn.textContent || "";
+  sendChat();
 });
 document.getElementById("settingsSave").addEventListener("click", saveSettings);
 document.getElementById("settingsTest").addEventListener("click", testSettings);
@@ -3574,6 +3677,7 @@ document.getElementById("setProvider").addEventListener("change", function (e) {
     document.getElementById("setBaseUrl").value = p.base_url;
     document.getElementById("setModel").value = p.model;
   }
+  updateKeyVaultHint(quickSettings, e.target.value);
 });
 const visionProviderEl = document.getElementById("setVisionProvider");
 if (visionProviderEl) visionProviderEl.addEventListener("change", function (e) {
@@ -3708,6 +3812,7 @@ async function reloadStateForIdentity() {
   renderAll();
   updateAuthUI();
   renderAvoidBanner();
+  if (typeof loadHomePrompts === "function") loadHomePrompts();
 }
 
 async function doAuthAction(path) {
@@ -3962,6 +4067,7 @@ document.getElementById("authLogout").addEventListener("click", logoutAuth);
   renderAll();
   updateAuthUI();
   loadQuickModel();
+  loadHomePrompts();
 })();
 </script>
 </body>

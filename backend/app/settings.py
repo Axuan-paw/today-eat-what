@@ -1,9 +1,11 @@
-"""模型设置读写（V4.1 按身份隔离 + V4.2 默认本地 Ollama）。
+"""模型设置读写（V4.1 按身份隔离 + V4.2 默认本地 Ollama + V4.7 账号 Key 库）。
 
 存储规则：
-- 登录用户：整套文本/视觉模型配置 + API Key 存在 `user_private_settings`（账号隐私信息，
-  仅本人读写；API 响应永不回显 Key 字面量，只给 api_key_set / vision_api_key_set）。
-- 未登录（匿名）：配置只放服务端进程内存（按 X-Anon-Id 分桶，30 分钟无操作自动清理），
+- 登录用户：当前激活的整套文本/视觉模型配置存在 `user_private_settings`；
+  每个服务商自己的 API Key 另外保存在 `user_api_keys`（按 用户 + 用途 + 服务商 分开记，
+  切换模型/服务商只切换激活 Key，旧服务商 Key 不清空，切回自动恢复）。
+  接口响应永不回显 Key 字面量，只给 api_key_set / vision_api_key_set 与已保存的服务商名称列表。
+- 未登录（匿名）：配置与临时 Key 库只放服务端进程内存（按 X-Anon-Id 分桶，30 分钟无操作自动清理），
   不写 backend/.env、不写数据库；服务重启即清空。可用 DELETE /api/settings/llm/temp 立即清。
 - 用户未接入 API Key 时默认使用本地 Ollama（无需 Key）；本地不可用时由对话层回退规则引擎并提示接入 Key。
 - 匿名无任何临时配置时读取 backend/.env 的部署默认配置（当前默认本地 Ollama、空 Key）。
@@ -16,11 +18,13 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import threading
 import time
 from pathlib import Path
 
+from . import api_key_vault as key_vault
 from . import db
 from .auth import current_anon_id, current_user_id, sanitize_anon_id
 
@@ -106,18 +110,23 @@ def _anon_get() -> dict | None:
         if item is None:
             return None
         return {
-            "cfg": dict(item["cfg"]),
+            "cfg": copy.deepcopy(item["cfg"]),
+            "vault": copy.deepcopy(item.get("vault") or {"llm": {}, "vision": {}}),
             "expires_at": item["expires_at"],
             "expires_in": max(0, int(item["expires_at"] - now)),
         }
 
 
-def _anon_set(cfg: dict) -> None:
+def _anon_set(cfg: dict, vault: dict | None = None) -> None:
     now = time.monotonic()
     expires_at = now + _anon_ttl()
     with _ANON_LOCK:
         _prune_anon_locked(now)
-        _ANON_STORE[_anon_bucket()] = {"cfg": dict(cfg), "expires_at": expires_at}
+        _ANON_STORE[_anon_bucket()] = {
+            "cfg": copy.deepcopy(cfg),
+            "vault": copy.deepcopy(vault or {"llm": {}, "vision": {}}),
+            "expires_at": expires_at,
+        }
 
 
 def _file_config() -> dict:
@@ -203,8 +212,14 @@ def _save_user_cfg(user_id: int, cfg: dict) -> None:
         )
 
 
-def _mask_cfg(cfg: dict, scope: str, expires_in: int | None = None) -> dict:
-    """设置页响应：只给 api_key_set / vision_api_key_set，绝不回显 key 字面量。"""
+def _mask_cfg(
+    cfg: dict,
+    scope: str,
+    expires_in: int | None = None,
+    saved_key_providers: list[str] | None = None,
+    saved_vision_key_providers: list[str] | None = None,
+) -> dict:
+    """设置页响应：只给 api_key_set / vision_api_key_set 与已保存服务商列表，绝不回显 key 字面量。"""
     out = {
         "provider": cfg.get("provider") or DEFAULT_PROVIDER,
         "base_url": cfg.get("base_url") or "",
@@ -214,11 +229,46 @@ def _mask_cfg(cfg: dict, scope: str, expires_in: int | None = None) -> dict:
         "vision_model": cfg.get("vision_model") or "",
         "vision_base_url": cfg.get("vision_base_url") or "",
         "vision_api_key_set": bool(_clean(cfg.get("vision_api_key"))),
+        # V4.7：账号 Key 库里已保存过 Key 的服务商名称（只有名字，没有 Key）
+        "saved_key_providers": list(saved_key_providers or []),
+        "saved_vision_key_providers": list(saved_vision_key_providers or []),
         "scope": scope,
     }
     if expires_in is not None:
         out["expires_in"] = max(0, int(expires_in))
     return out
+
+
+def _vault_provider_lists(vault_map: dict | None) -> tuple[list[str], list[str]]:
+    vm = vault_map if isinstance(vault_map, dict) else {}
+    llm = sorted({_clean(p).lower() for p in (vm.get("llm") or {}) if _clean(p)})
+    vision = sorted({_clean(p).lower() for p in (vm.get("vision") or {}) if _clean(p)})
+    return llm, vision
+
+
+def _saved_lists_for_user(uid: int, cfg: dict) -> tuple[list[str], list[str]]:
+    """Key 库内服务商 + 当前激活行里的 Key（兼容旧数据），失败时至少反映当前激活 Key。"""
+    try:
+        saved = key_vault.list_providers(uid)
+    except Exception:
+        saved = {"llm": [], "vision": []}
+    eff_vision_provider = _clean(cfg.get("vision_provider")).lower() or _clean(cfg.get("provider")).lower() or DEFAULT_PROVIDER
+    llm_list = key_vault.providers_with_extra(saved.get("llm") or [], cfg.get("provider"), cfg.get("api_key"))
+    vision_list = key_vault.providers_with_extra(saved.get("vision") or [], eff_vision_provider, cfg.get("vision_api_key"))
+    return llm_list, vision_list
+
+
+def _mask_user_cfg(uid: int, cfg: dict) -> dict:
+    llm_list, vision_list = _saved_lists_for_user(uid, cfg)
+    return _mask_cfg(cfg, "user", None, llm_list, vision_list)
+
+
+def _mask_anon_cfg(cfg: dict, vault_map: dict | None, expires_in: int) -> dict:
+    llm_list, vision_list = _vault_provider_lists(vault_map)
+    eff_vision_provider = _clean(cfg.get("vision_provider")).lower() or _clean(cfg.get("provider")).lower() or DEFAULT_PROVIDER
+    llm_list = key_vault.providers_with_extra(llm_list, cfg.get("provider"), cfg.get("api_key"))
+    vision_list = key_vault.providers_with_extra(vision_list, eff_vision_provider, cfg.get("vision_api_key"))
+    return _mask_cfg(cfg, "anonymous", expires_in, llm_list, vision_list)
 
 
 def _read_file() -> dict[str, str]:
@@ -279,40 +329,131 @@ def get_llm_settings() -> dict:
     if uid is not None:
         cfg = _get_user_cfg(uid)
         if cfg is None:
-            return _deployment_meta(_mask_cfg(_preset_config(DEFAULT_PROVIDER), "user"), file_cfg)
-        return _deployment_meta(_mask_cfg(cfg, "user"), file_cfg)
+            empty_cfg = _preset_config(DEFAULT_PROVIDER)
+            return _deployment_meta(_mask_user_cfg(uid, empty_cfg), file_cfg)
+        # 旧账号迁移：把 user_private_settings 当前激活的 Key 回填进账号 Key 库（只写库，不响应）
+        try:
+            key_vault.import_legacy_keys(uid, cfg)
+        except Exception:
+            pass
+        return _deployment_meta(_mask_user_cfg(uid, cfg), file_cfg)
     entry = _anon_get()
     if entry is not None:
-        return _deployment_meta(_mask_cfg(entry["cfg"], "anonymous", entry["expires_in"]), file_cfg)
-    return _deployment_meta(_mask_cfg(file_cfg, "default"), file_cfg)
+        return _deployment_meta(_mask_anon_cfg(entry["cfg"], entry.get("vault"), entry["expires_in"]), file_cfg)
+    masked = _mask_cfg(file_cfg, "default")
+    return _deployment_meta(masked, file_cfg)
 
 
-def _apply_patch(base: dict, patch: dict, allowed: set[str]) -> dict:
-    """把设置页/主页的局部补丁合并到配置上（provider 预设、key 保留/清空语义与旧版一致）。"""
+class _DbKeyVault:
+    """账号 Key 库适配器（user_api_keys 表，只读写 Key 本体，不对外返回）。"""
+
+    def __init__(self, uid: int):
+        self.uid = uid
+
+    def get(self, kind: str, provider: str) -> str:
+        return key_vault.get_key(self.uid, kind, provider)
+
+    def put(self, kind: str, provider: str, api_key: str) -> None:
+        key_vault.put_key(self.uid, kind, provider, api_key)
+
+    def delete(self, kind: str, provider: str) -> None:
+        key_vault.delete_key(self.uid, kind, provider)
+
+    def import_legacy(self, cfg: dict) -> None:
+        key_vault.import_legacy_keys(self.uid, cfg)
+
+
+class _MemKeyVault:
+    """匿名临时 Key 库适配器：只存在进程内存的匿名桶里，随桶 30 分钟过期/清理。"""
+
+    def __init__(self, data: dict | None = None):
+        data = data if isinstance(data, dict) else {}
+        self.data = {
+            "llm": {_clean(k).lower(): _clean(v) for k, v in (data.get("llm") or {}).items() if _clean(k) and _clean(v)},
+            "vision": {_clean(k).lower(): _clean(v) for k, v in (data.get("vision") or {}).items() if _clean(k) and _clean(v)},
+        }
+
+    def get(self, kind: str, provider: str) -> str:
+        return _clean((self.data.get(kind) or {}).get(_clean(provider).lower()))
+
+    def put(self, kind: str, provider: str, api_key: str) -> None:
+        prov = _clean(provider).lower()
+        key = _clean(api_key)
+        if not prov:
+            return
+        self.data.setdefault(kind, {})
+        if key:
+            self.data[kind][prov] = key
+        else:
+            self.data[kind].pop(prov, None)
+
+    def delete(self, kind: str, provider: str) -> None:
+        (self.data.get(kind) or {}).pop(_clean(provider).lower(), None)
+
+    def import_legacy(self, cfg: dict) -> None:
+        for kind, provider, key in key_vault.legacy_keys_from_cfg(cfg):
+            self.put(kind, provider, key)
+
+
+def _apply_patch(base: dict, patch: dict, allowed: set[str], vault=None) -> dict:
+    """把设置页/主页的局部补丁合并到配置上（V4.7：按账号 Key 库保留/恢复各服务商 Key）。
+
+    Key 语义：
+    - 传非空 api_key：保存到「目标服务商」的 Key 库，并设为当前激活 Key。
+    - 传空字符串 api_key：只有显式清空才会删除目标服务商的 Key 记录。
+    - 不传 api_key 但切换了服务商：自动取目标服务商在 Key 库里的 Key（没有则为空）；
+      原服务商的 Key 原样留在库里，切回自动恢复，不重复输入，也不把 A 家 Key 发给 B 家。
+    - 不切换服务商：原激活 Key 保持不变。
+    """
+    v = vault if vault is not None else _MemKeyVault()
     cfg = dict(base)
-    old_provider = _clean(base.get("provider")).lower()
+    old_provider = _clean(base.get("provider")).lower() or DEFAULT_PROVIDER
+    old_vision_provider = _clean(base.get("vision_provider")).lower()
+    old_eff_vision = old_vision_provider or old_provider
+
     if "provider" in allowed:
         prov = _clean(patch.get("provider")).lower()
         if prov not in PRESETS:
             raise ValueError(f"不支持的 provider「{prov}」，可选：{', '.join(PRESETS)}")
         cfg["provider"] = prov
-        # 切换服务商且本次没传新 Key：清掉旧服务商的 Key，避免把 A 家 Key 发给 B 家接口
-        if prov != old_provider and "api_key" not in allowed:
-            cfg["api_key"] = ""
         if prov != "custom":
             if "base_url" not in allowed or not _clean(patch.get("base_url")):
                 cfg["base_url"] = PRESETS[prov]["base_url"]
             if "model" not in allowed or not _clean(patch.get("model")):
                 cfg["model"] = PRESETS[prov]["model"]
+
+    new_provider = _clean(cfg.get("provider")).lower() or DEFAULT_PROVIDER
+    provider_changed = new_provider != old_provider
+    if "api_key" in allowed:
+        val = _clean(patch.get("api_key"))
+        cfg["api_key"] = val
+        if val:
+            v.put("llm", new_provider, val)
+        else:
+            v.delete("llm", new_provider)
+    elif provider_changed:
+        cfg["api_key"] = v.get("llm", new_provider)
+
     if "vision_provider" in allowed:
-        old_vision_provider = _clean(base.get("vision_provider")).lower()
         vp = _clean(patch.get("vision_provider")).lower()
         if vp and vp not in PRESETS:
             raise ValueError(f"不支持的 vision_provider「{vp}」，可选空（复用文本）或：{', '.join(PRESETS)}")
         cfg["vision_provider"] = vp
-        if vp != old_vision_provider and "vision_api_key" not in allowed:
-            cfg["vision_api_key"] = ""
-    for field in ("base_url", "model", "api_key", "vision_model", "vision_base_url", "vision_api_key"):
+
+    new_eff_vision = (
+        _clean(cfg.get("vision_provider")).lower() or new_provider
+    )
+    if "vision_api_key" in allowed:
+        vval = _clean(patch.get("vision_api_key"))
+        cfg["vision_api_key"] = vval
+        if vval:
+            v.put("vision", new_eff_vision, vval)
+        else:
+            v.delete("vision", new_eff_vision)
+    elif new_eff_vision != old_eff_vision:
+        cfg["vision_api_key"] = v.get("vision", new_eff_vision)
+
+    for field in ("base_url", "model", "vision_model", "vision_base_url"):
         if field not in allowed:
             continue
         val = _clean(patch.get(field))
@@ -327,9 +468,9 @@ def _apply_patch(base: dict, patch: dict, allowed: set[str]) -> dict:
 def update_llm_settings(patch: dict) -> dict:
     """设置页/主页 PUT：只改传入的键。
 
-    - 登录用户：写入 user_private_settings（不写 .env）。
-    - 匿名用户：写入进程内存临时桶（TTL 默认 30 分钟，不写 .env/数据库）。
-    - 传 api_key：非空=设置新 key；空字符串=清空 key；不传=保留原 key。
+    - 登录用户：写入 user_private_settings（当前激活配置）+ user_api_keys（按服务商记 Key）。
+    - 匿名用户：写入进程内存临时桶（配置 + 临时 Key 库，TTL 默认 30 分钟，不写 .env/数据库）。
+    - 传 api_key：非空=设置新 key；空字符串=显式清空该服务商 key；不传=保留/按目标服务商自动恢复。
     - 校验失败抛 ValueError（由路由转 422）。
     - 匿名第一次保存时从 .env 继承 provider/base/model 等选项，但**不复制部署默认 Key**。
     """
@@ -340,20 +481,28 @@ def update_llm_settings(patch: dict) -> dict:
     uid = current_user_id.get()
     if uid is not None:
         current_cfg = _get_user_cfg(uid) or _preset_config(DEFAULT_PROVIDER)
-        new_cfg = _apply_patch(current_cfg, patch, allowed)
+        v = _DbKeyVault(uid)
+        try:
+            v.import_legacy(current_cfg)
+        except Exception:
+            pass
+        new_cfg = _apply_patch(current_cfg, patch, allowed, v)
         _save_user_cfg(uid, new_cfg)
-        return _deployment_meta(_mask_cfg(new_cfg, "user"))
+        return _deployment_meta(_mask_user_cfg(uid, new_cfg))
 
     entry = _anon_get()
     if entry is not None:
         base = entry["cfg"]
+        mem_vault = _MemKeyVault(entry.get("vault"))
     else:
         base = _file_config()
         base["api_key"] = ""
         base["vision_api_key"] = ""
-    new_cfg = _apply_patch(base, patch, allowed)
-    _anon_set(new_cfg)
-    return _deployment_meta(_mask_cfg(new_cfg, "anonymous", _anon_ttl()))
+        mem_vault = _MemKeyVault()
+    mem_vault.import_legacy(base)
+    new_cfg = _apply_patch(base, patch, allowed, mem_vault)
+    _anon_set(new_cfg, mem_vault.data)
+    return _deployment_meta(_mask_anon_cfg(new_cfg, mem_vault.data, _anon_ttl()))
 
 
 def clear_anon_settings(anon_id: str | None = None) -> dict:
@@ -412,9 +561,9 @@ def _merge_anon_missing_into_user(user_cfg: dict, anon_cfg: dict) -> tuple[dict,
 
 
 def claim_anon_settings(user_id: int) -> dict:
-    """登录后认领：把当前匿名桶的临时配置转入该用户的私有表。
+    """登录后认领：把当前匿名桶的临时配置（含临时 Key 库）转入该用户的私有表。
 
-    - 账号没有配置行：整份写入并清空匿名桶（原行为）。
+    - 账号没有配置行：整份写入、Key 库整体并入并清空匿名桶（原行为）。
     - 账号已有配置但缺 Key：只补全缺失的 Key/对应配置，返回 claimed=true, merged=true
       （修复「登录后 Key 丢失」：账号曾保存过无 Key 配置行时，原逻辑直接拒绝认领）。
     - 账号已有 Key：不覆盖，保留匿名桶，返回 claimed=false/reason=already_configured。
@@ -426,16 +575,27 @@ def claim_anon_settings(user_id: int) -> dict:
     if existing is None:
         cfg = entry["cfg"]
         _save_user_cfg(user_id, cfg)
+        try:
+            key_vault.import_key_map(user_id, entry.get("vault"), overwrite=True)
+            key_vault.import_legacy_keys(user_id, cfg)
+        except Exception:
+            pass
         with _ANON_LOCK:
             _ANON_STORE.pop(_anon_bucket(), None)
-        return {"claimed": True, "merged": False, "settings": _deployment_meta(_mask_cfg(cfg, "user"))}
+        return {"claimed": True, "merged": False, "settings": _deployment_meta(_mask_user_cfg(user_id, cfg))}
     merged, changed = _merge_anon_missing_into_user(existing, entry["cfg"])
     if not changed:
         return {"claimed": False, "reason": "already_configured"}
     _save_user_cfg(user_id, merged)
+    try:
+        # 匿名期间用过的其他服务商 Key 也一起并入，但不覆盖账号里已有的 Key
+        key_vault.import_key_map(user_id, entry.get("vault"), overwrite=False)
+        key_vault.import_legacy_keys(user_id, merged)
+    except Exception:
+        pass
     with _ANON_LOCK:
         _ANON_STORE.pop(_anon_bucket(), None)
-    return {"claimed": True, "merged": True, "settings": _deployment_meta(_mask_cfg(merged, "user"))}
+    return {"claimed": True, "merged": True, "settings": _deployment_meta(_mask_user_cfg(user_id, merged))}
 
 
 def get_llm_runtime() -> dict:
@@ -461,11 +621,35 @@ def get_llm_runtime() -> dict:
         except Exception:
             row_cfg = None
         cfg = row_cfg if row_cfg is not None else _preset_config(DEFAULT_PROVIDER)
+        if row_cfg is not None:
+            # V4.7：激活列为空时从账号 Key 库恢复对应服务商的 Key（切服务商不丢 Key）
+            try:
+                if not _clean(cfg.get("api_key")):
+                    saved_text_key = key_vault.get_key(uid, "llm", cfg.get("provider") or DEFAULT_PROVIDER)
+                    if saved_text_key:
+                        cfg["api_key"] = saved_text_key
+                if not _clean(cfg.get("vision_api_key")):
+                    eff_vision_provider = cfg.get("vision_provider") or cfg.get("provider") or DEFAULT_PROVIDER
+                    saved_vision_key = key_vault.get_key(uid, "vision", eff_vision_provider)
+                    if saved_vision_key:
+                        cfg["vision_api_key"] = saved_vision_key
+            except Exception:
+                pass
     else:
         entry = _anon_get()
         if entry is not None:
             scope = "anonymous"
             cfg = dict(entry["cfg"])
+            anon_vault = entry.get("vault") or {}
+            if not _clean(cfg.get("api_key")):
+                saved = ((anon_vault.get("llm") or {}).get(_clean(cfg.get("provider")).lower()) or "")
+                if _clean(saved):
+                    cfg["api_key"] = _clean(saved)
+            if not _clean(cfg.get("vision_api_key")):
+                eff_vision_provider = _clean(cfg.get("vision_provider") or cfg.get("provider")).lower()
+                saved_v = ((anon_vault.get("vision") or {}).get(eff_vision_provider) or "")
+                if _clean(saved_v):
+                    cfg["vision_api_key"] = _clean(saved_v)
             if not _clean(cfg.get("api_key")) and cfg.get("provider") == file_cfg.get("provider"):
                 cfg["api_key"] = file_cfg.get("api_key") or ""
             if not _clean(cfg.get("vision_api_key")):
