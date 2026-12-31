@@ -17,8 +17,9 @@ import random
 EXPLORE_RATE_DEFAULT = 0.15
 MEAL_PERIOD_BONUS = 15
 # V3 推荐分级（2026-12-31）：不再用拍脑袋的固定 40 分，而是按「当前画像理论满分」折算百分比：
-#   优秀 >= 85%，标准 >= 75%，合格 >= 60%；档内随机、档间按优秀→标准→合格 轮转，
-#   有优秀时必有优秀进主推，且尽量三档各 1 道，避免先把优秀推完再推标准。
+#   优秀 >= 85%，标准 >= 75%，合格 >= 60%；3 道主推按槽位概率从各档抽
+#   （第1道 100% 优秀→缺则降级；第2道 优秀40/标准50/合格10；第3道 优秀35/标准40/合格25），
+#   档内随机且不重复，优秀变多后仍给标准/合格留出曝光。
 #   若没有任何菜达到 60%（偏好互相打架/菜品不匹配），退回最高分同分档随机，保证不空推荐。
 GRADE_EXCELLENT_PCT = 85
 GRADE_STANDARD_PCT = 75
@@ -275,6 +276,70 @@ def _ordered_with_recent(eligible: list[dict], history: list[str], recent_shown:
     return _balanced_tier_order(eligible, history, recent_shown)
 
 
+# 3 道主推的档位概率（2026-12-31 晚调整）：第 1 道有优秀必 100% 优秀，无则依次降级；
+# 第 2 道 40/50/10（优秀/标准/合格）；第 3 道 35/40/25。某档缺失时把其权重依次向下推到下一档，
+# 某档被前面的槽位抽空后，后续槽位按当前剩余档位重新套用同一规则。
+TOP_TIER_WEIGHTS = {
+    1: {"excellent": 100, "standard": 0, "pass": 0},
+    2: {"excellent": 40, "standard": 50, "pass": 10},
+    3: {"excellent": 35, "standard": 40, "pass": 25},
+}
+EXPLORE_TIER_WEIGHTS = {"excellent": 35, "standard": 40, "pass": 25}
+TIER_ORDER = ("excellent", "standard", "pass")
+
+
+def _build_tier_pools(eligible: list[dict], history: list[str], recent_shown: list[str]) -> dict[str, list[dict]]:
+    """按档分池：各档内随机打乱，未在最近展示里的优先，其次没吃过的优先。"""
+    recent = set(recent_shown or [])
+    pools: dict[str, list[dict]] = {t: [] for t in (*TIER_ORDER, "fallback")}
+    for tier in pools:
+        items = [s for s in eligible if s.get("tier") == tier]
+        if not items:
+            continue
+        unseen = [s for s in items if s["dish"].get("name") not in recent]
+        seen = [s for s in items if s["dish"].get("name") in recent]
+        pools[tier] = _tier_group(unseen, history) + _tier_group(seen, history)
+    return pools
+
+
+def _pick_weighted_tier(pools: dict[str, list[dict]], weights: dict[str, float]) -> str | None:
+    """按权重选档；缺失档位的权重依次向下推（优秀→标准→合格），某一档被抽空后同理。"""
+    available = [t for t in (*TIER_ORDER, "fallback") if pools.get(t)]
+    if not available:
+        return None
+    avail_set = set(available)
+    effective: dict[str, float] = {}
+    carry = 0.0
+    for tier in TIER_ORDER:
+        weight = float(weights.get(tier, 0)) + carry
+        carry = 0.0
+        if tier in avail_set:
+            effective[tier] = weight
+        else:
+            carry = weight
+    if not effective:
+        return random.choice(available)
+    total = sum(effective.values())
+    if total <= 0:
+        return next(t for t in TIER_ORDER if t in effective)
+    roll = random.random() * total
+    for tier in TIER_ORDER:
+        if tier not in effective:
+            continue
+        if roll < effective[tier]:
+            return tier
+        roll -= effective[tier]
+    return next(t for t in reversed(TIER_ORDER) if t in effective)
+
+
+def _pick_for_slot(pools: dict[str, list[dict]], weights: dict[str, float]) -> dict | None:
+    """按档位权重抽一道菜（从该档池头弹出：已是随机的，且天然不重复）。"""
+    tier = _pick_weighted_tier(pools, weights)
+    if tier is None or not pools.get(tier):
+        return None
+    return pools[tier].pop(0)
+
+
 def candidate_scored(
     scored: list[dict],
     profile: dict,
@@ -282,7 +347,7 @@ def candidate_scored(
     history: list[str] | None = None,
     limit: int = 40,
 ) -> list[dict]:
-    """给 /api/chat/recommend 预筛候选：按等级优先、档内随机、尽量避开最近展示过的菜。"""
+    """给 /api/chat/recommend 预筛候选：按等级轮转、档内随机、尽量避开最近展示过的菜。"""
     eligible = qualified_scored(scored, profile)
     if not eligible:
         return []
@@ -337,20 +402,11 @@ def recommend(profile: dict, dishes: list[dict], opts: dict | None = None) -> di
     scored = [{"dish": d, **score_dish(d, profile, avoid)} for d in pool]
 
     # 2.1 【V3 推荐分级 · 2026-12-31】按当前画像理论满分的 85%/75%/60% 分优秀/标准/合格；
-    #     档内随机，档间按 优秀→标准→合格 轮转（有优秀时 3 道主推必含优秀，且尽量三档各 1 道；
-    #     某档不足由其它档补齐），最近展示过的菜在各档内尽量避开，未展示菜不足时允许重复
-    #     （前端按 pool_size 提示「菜品不足」）。
+    #     3 道主推按档位概率抽（第 1 道 100% 优秀→缺则降级；第 2 道 40/50/10；第 3 道 35/40/25），
+    #     档内随机且优先未展示/没吃过，档位缺失向下顺延，同一轮不重复；
+    #     最近展示过的菜在各档内尽量避开，未展示菜不足时允许重复（前端按 pool_size 提示「菜品不足」）。
     eligible = qualified_scored(scored, profile)
-    ordered = _ordered_with_recent(eligible, history, recent_shown)
-    fresh_ordered = [s for s in ordered if s["dish"].get("name") not in history]
-
-    strategy = "exploit"
-    chosen: dict
-    if explore_rate > 0 and fresh_ordered and random.random() < explore_rate:
-        chosen = fresh_ordered[0]
-        strategy = "explore"
-    else:
-        chosen = ordered[0]
+    pools = _build_tier_pools(eligible, history, recent_shown)
 
     def _entry(s: dict, strategy_flag: str) -> dict:
         return {
@@ -361,22 +417,42 @@ def recommend(profile: dict, dishes: list[dict], opts: dict | None = None) -> di
             "tier": s.get("tier"),
         }
 
-    # top[0] 就是本次旧字段 dish；按均衡顺序取满 3 张：三档都有菜时为 优/标/合 各 1 道，
-    # 档内随机、不按分数排序；某档不足时由下一轮轮转补齐。
-    top_sel = [chosen]
-    top_names = {chosen["dish"].get("name")}
-    for s in ordered:
-        name = s["dish"].get("name")
-        if name in top_names:
-            continue
-        top_sel.append(s)
-        top_names.add(name)
-        if len(top_sel) >= 3:
+    # top 3 按槽位概率从各档池抽；每次弹出即从池中移除，天然避免同轮重复
+    top_sel: list[dict] = []
+    for slot in (1, 2, 3):
+        picked = _pick_for_slot(pools, TOP_TIER_WEIGHTS[slot])
+        if picked is None:
             break
-    top3 = [_entry(chosen, strategy)] + [_entry(s, "exploit") for s in top_sel[1:]]
+        top_sel.append(picked)
+    if not top_sel:
+        return {
+            "dish": None,
+            "reason": "菜单是空的，先添加几道菜",
+            "source": "none",
+            "strategy": "fallback",
+        }
 
-    fresh_remaining = [s for s in ordered if s["dish"].get("name") not in history and s["dish"].get("name") not in top_names]
-    explore_entry = _entry(fresh_remaining[0], "explore") if fresh_remaining else None
+    # explore：从抽完 top3 后剩余、且没吃过的菜里按 35/40/25 再抽 1 道，不重复
+    fresh_pools = {
+        tier: [s for s in items if s["dish"].get("name") not in history]
+        for tier, items in pools.items()
+    }
+    explore_pick = _pick_for_slot(fresh_pools, EXPLORE_TIER_WEIGHTS)
+
+    # explore 掷骰子仍生效：只在 top3 内部把一道没吃过的菜换到主位，不改变档位分布；
+    # dish/reason/debug 继续与 top[0] 严格对齐
+    strategy = "exploit"
+    if explore_rate > 0 and any(s["dish"].get("name") not in history for s in top_sel):
+        if random.random() < explore_rate:
+            for i, s in enumerate(top_sel):
+                if s["dish"].get("name") not in history:
+                    if i > 0:
+                        top_sel = [s] + top_sel[:i] + top_sel[i + 1:]
+                    break
+            strategy = "explore"
+
+    top3 = [_entry(top_sel[0], strategy)] + [_entry(s, "exploit") for s in top_sel[1:]]
+    explore_entry = _entry(explore_pick, "explore") if explore_pick else None
 
     # 5. 返回（dish/reason/debug 与 top[0] 严格对齐；strategy 仍由 explore 掷骰子决定）
     first = top3[0]

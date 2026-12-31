@@ -233,21 +233,68 @@ def main() -> int:
     res_t = rules.recommend(prof100, menu_tier, {"exploreRate": 0, "history": []})
     tiers_t = [e.get("tier") for e in res_t["top"]]
     explore_t = res_t.get("explore")
+    top_names_t = [e["dish"]["name"] for e in res_t["top"]]
     check(
-        "分档均衡：三档都有 → top 优/标/合 各 1 道；explore 取剩余优秀",
-        len(res_t["top"]) == 3 and tiers_t == ["excellent", "standard", "pass"]
-        and explore_t and explore_t.get("tier") == "excellent",
+        "概率分档：第 1 道必为优秀；top3 不重复；explore 存在且不与 top 重复",
+        len(res_t["top"]) == 3 and tiers_t[0] == "excellent"
+        and len(set(top_names_t)) == 3
+        and explore_t and explore_t["dish"]["name"] not in top_names_t,
         f"top={[(e['dish']['name'], e.get('tier'), e['score']) for e in res_t['top']]} explore={explore_t and (explore_t['dish']['name'], explore_t.get('tier'))}",
     )
-    menu_es = [d for d in menu_tier if not d["name"].startswith("合格")]
-    res_es = rules.recommend(prof100, menu_es, {"exploreRate": 0, "history": []})
-    tiers_es = [e.get("tier") for e in res_es["top"]]
-    explore_es = res_es.get("explore")
+
+    # 13.1) 三档充足时的槽位概率（第2道 优40/标50/合10；第3道 优35/标40/合25；优秀缺失向下顺延）
+    from collections import Counter
+
+    menu_dist = (
+        [grade_dish(f"分优{i}") for i in range(20)]
+        + [grade_dish(f"分标{i}", tags=[], calories=300) for i in range(20)]
+        + [grade_dish(f"分合{i}", price=30, meal_tags=[]) for i in range(20)]
+    )
+    N_DIST = 4000
+    c2, c3 = Counter(), Counter()
+    bad_first = 0
+    dup_round = 0
+    for _ in range(N_DIST):
+        rr = rules.recommend(prof100, menu_dist, {"exploreRate": 0, "history": []})
+        ts = [e.get("tier") for e in rr["top"]]
+        if len(ts) < 3 or ts[0] != "excellent":
+            bad_first += 1
+            continue
+        c2[ts[1]] += 1
+        c3[ts[2]] += 1
+        names = [e["dish"]["name"] for e in rr["top"]]
+        if rr.get("explore"):
+            names.append(rr["explore"]["dish"]["name"])
+        if len(set(names)) != len(names):
+            dup_round += 1
+    p2 = {k: c2[k] / N_DIST for k in ("excellent", "standard", "pass")}
+    p3 = {k: c3[k] / N_DIST for k in ("excellent", "standard", "pass")}
     check(
-        "分档均衡：只有优秀+标准 → top 优/标/优，explore 补标准",
-        tiers_es == ["excellent", "standard", "excellent"]
-        and explore_es and explore_es.get("tier") == "standard",
-        f"top={[(e['dish']['name'], e.get('tier')) for e in res_es['top']]} explore={explore_es and (explore_es['dish']['name'], explore_es.get('tier'))}",
+        "槽位概率（三档充足，N=4000）：第1道 100% 优秀；第2道≈40/50/10；第3道≈35/40/25；同轮不重复",
+        bad_first == 0 and dup_round == 0
+        and abs(p2["excellent"] - 0.40) <= 0.04 and abs(p2["standard"] - 0.50) <= 0.04 and abs(p2["pass"] - 0.10) <= 0.04
+        and abs(p3["excellent"] - 0.35) <= 0.04 and abs(p3["standard"] - 0.40) <= 0.04 and abs(p3["pass"] - 0.25) <= 0.04,
+        f"bad_first={bad_first} dup={dup_round} p2={p2} p3={p3}",
+    )
+
+    menu_sp = [d for d in menu_dist if not d["name"].startswith("分优")]
+    N_SP = 3000
+    sp2, sp3 = Counter(), Counter()
+    sp_first_std = 0
+    for _ in range(N_SP):
+        rr = rules.recommend(prof100, menu_sp, {"exploreRate": 0, "history": []})
+        ts = [e.get("tier") for e in rr["top"]]
+        if len(ts) >= 3:
+            if ts[0] == "standard":
+                sp_first_std += 1
+            sp2[ts[1]] += 1
+            sp3[ts[2]] += 1
+    sp2_std, sp3_std = sp2["standard"] / N_SP, sp3["standard"] / N_SP
+    check(
+        "优秀缺失向下顺延（N=3000）：第1道 100% 标准；第2道≈标准90/合格10；第3道≈标准75/合格25",
+        sp_first_std == N_SP
+        and abs(sp2_std - 0.90) <= 0.04 and abs(sp3_std - 0.75) <= 0.04,
+        f"first_std={sp_first_std}/{N_SP} slot2_std={sp2_std:.3f} slot3_std={sp3_std:.3f}",
     )
     check(
         "dish/reason/debug 与 top[0] 三处对齐",

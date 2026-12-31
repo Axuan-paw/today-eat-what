@@ -202,6 +202,12 @@ def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int
                     "tier": "excellent",
                 }
                 break
+    # 第 1 道主推优先优秀：若模型把优秀放在后面，把它换到 top[0]（菜与理由一起移动）
+    if top_entries and top_entries[0].get("tier") != "excellent":
+        for i, entry in enumerate(top_entries):
+            if entry.get("tier") == "excellent":
+                top_entries[0], top_entries[i] = top_entries[i], top_entries[0]
+                break
 
     reply = data.get("reply")
     reply = reply.strip() if isinstance(reply, str) else ""

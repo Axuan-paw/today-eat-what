@@ -1312,6 +1312,15 @@ const GRADE_PASS_PCT = 60;
 // 待补全菜（tags_complete=0）默认保底分：理论满分的 65%（合格线与标准线之间），只升不降
 const INCOMPLETE_DEFAULT_PCT = 65;
 const INCOMPLETE_DEFAULT_HIT = "标签待补全，按默认中等匹配暂估";
+// 3 道主推的档位概率（与后端 rules.TOP_TIER_WEIGHTS 同款）：
+// 第 1 道 100% 优秀→缺则降级；第 2 道 优40/标50/合10；第 3 道 优35/标40/合25；缺失档位权重向下顺延
+const TOP_TIER_WEIGHTS = {
+  1: { excellent: 100, standard: 0, pass: 0 },
+  2: { excellent: 40, standard: 50, pass: 10 },
+  3: { excellent: 35, standard: 40, pass: 25 }
+};
+const EXPLORE_TIER_WEIGHTS = { excellent: 35, standard: 40, pass: 25 };
+const TIER_ORDER = ["excellent", "standard", "pass"];
 const TIER_RANK = { excellent: 0, standard: 1, pass: 2, fallback: 3 };
 const TIER_LABEL = { excellent: "优秀", standard: "标准", pass: "合格", fallback: "兜底" };
 const RECENT_SHOWN_KEY = "today-eat-what:recent-shown";
@@ -1419,6 +1428,50 @@ function orderedWithRecent(eligible, history, recentShown) {
   return out;
 }
 
+// 按档分池：各档内随机、未展示优先、没吃过的优先（与后端 rules._build_tier_pools 同款）
+function buildTierPools(eligible, history, recentShown) {
+  const recent = recentShown || [];
+  const pools = { excellent: [], standard: [], pass: [], fallback: [] };
+  ["excellent", "standard", "pass", "fallback"].forEach(function (tier) {
+    const items = (eligible || []).filter(function (s) { return s.tier === tier; });
+    if (!items.length) return;
+    const unseen = items.filter(function (s) { return recent.indexOf(s.dish.name) < 0; });
+    const seen = items.filter(function (s) { return recent.indexOf(s.dish.name) >= 0; });
+    pools[tier] = tierGroup(unseen, history).concat(tierGroup(seen, history));
+  });
+  return pools;
+}
+
+function pickWeightedTier(pools, weights) {
+  const available = ["excellent", "standard", "pass", "fallback"].filter(function (t) { return (pools[t] || []).length > 0; });
+  if (!available.length) return null;
+  const effective = {};
+  let carry = 0;
+  TIER_ORDER.forEach(function (tier) {
+    const weight = (weights[tier] || 0) + carry;
+    carry = 0;
+    if (available.indexOf(tier) >= 0) effective[tier] = weight;
+    else carry = weight;
+  });
+  const effTiers = TIER_ORDER.filter(function (t) { return effective[t] != null; });
+  if (!effTiers.length) return available[Math.floor(Math.random() * available.length)];
+  const total = effTiers.reduce(function (sum, t) { return sum + effective[t]; }, 0);
+  if (total <= 0) return effTiers[0];
+  let roll = Math.random() * total;
+  for (let i = 0; i < effTiers.length; i++) {
+    const t = effTiers[i];
+    if (roll < effective[t]) return t;
+    roll -= effective[t];
+  }
+  return effTiers[effTiers.length - 1];
+}
+
+function pickForSlot(pools, weights) {
+  const tier = pickWeightedTier(pools, weights);
+  if (!tier || !(pools[tier] || []).length) return null;
+  return pools[tier].shift();
+}
+
 function loadRecentShown() {
   try {
     if (typeof localStorage === "undefined") return [];
@@ -1471,8 +1524,8 @@ function insufficientHint(info) {
   return "提示：菜品数量不足（" + n + "），已尽量展示；可在「管理」里添加更多菜品或放宽偏好。";
 }
 
-// 推荐引擎主函数（3+1：档内随机、档间 优秀→标准→合格 轮转；有优秀必含优秀，三档都有时各 1 道；
-// 某档不足由其它档补齐；最近展示过的尽量不重复）
+// 推荐引擎主函数（3+1：主推 3 道按槽位概率从各档抽：第1道必优秀→缺则降级，第2道 40/50/10，
+// 第3道 35/40/25；同轮不重复，档内随机且尽量避开最近展示；explore 从剩余新菜按 35/40/25 再抽 1 道）
 async function recommend(profile, dishes, opts = {}) {
   const avoid = mergeAvoid(profile);
   const history = opts.history || state.history || [];
@@ -1488,34 +1541,42 @@ async function recommend(profile, dishes, opts = {}) {
   const scored = pool.map(d => ({ dish: d, ...scoreDish(d, profile, avoid) }));
   const eligible = qualifiedScored(scored, profile);
   if (!eligible.length) return { dish: null, reason: "菜单是空的，先添加几道菜", source: "none", strategy: "fallback" };
-  const ordered = orderedWithRecent(eligible, history, recentShown);
-  const freshOrdered = ordered.filter(function (s) { return history.indexOf(s.dish.name) < 0; });
-
-  let strategy = "exploit";
-  let chosen;
-  if (exploreRate > 0 && freshOrdered.length && Math.random() < exploreRate) {
-    chosen = freshOrdered[0];
-    strategy = "explore";
-  } else {
-    chosen = ordered[0];
-  }
+  const pools = buildTierPools(eligible, history, recentShown);
 
   function entry(s, strategyFlag) {
     return { dish: s.dish, reason: buildReason(s.hits, strategyFlag), score: s.score, hits: s.hits, tier: s.tier };
   }
-  const topSel = [chosen];
-  const topNames = [chosen.dish.name];
-  for (let i = 0; i < ordered.length && topSel.length < 3; i++) {
-    const s = ordered[i];
-    if (topNames.indexOf(s.dish.name) >= 0) continue;
-    topSel.push(s);
-    topNames.push(s.dish.name);
-  }
-  const top3 = [entry(chosen, strategy)].concat(topSel.slice(1).map(function (s) { return entry(s, "exploit"); }));
-  const freshRemaining = ordered.filter(function (s) {
-    return history.indexOf(s.dish.name) < 0 && topNames.indexOf(s.dish.name) < 0;
+
+  // top 3 按槽位概率抽（弹出即移除，不会同轮重复）
+  const topSel = [];
+  [1, 2, 3].forEach(function (slot) {
+    const picked = pickForSlot(pools, TOP_TIER_WEIGHTS[slot]);
+    if (picked) topSel.push(picked);
   });
-  const exploreEntry = freshRemaining.length ? entry(freshRemaining[0], "explore") : null;
+  if (!topSel.length) return { dish: null, reason: "菜单是空的，先添加几道菜", source: "none", strategy: "fallback" };
+
+  // explore：从剩余没吃过的菜里按 35/40/25 再抽 1 道
+  const freshPools = {};
+  ["excellent", "standard", "pass", "fallback"].forEach(function (tier) {
+    freshPools[tier] = (pools[tier] || []).filter(function (s) { return history.indexOf(s.dish.name) < 0; });
+  });
+  const explorePick = pickForSlot(freshPools, EXPLORE_TIER_WEIGHTS);
+
+  // explore 掷骰子只在 top3 内部把一道没吃过的菜换到主位，不改变档位分布
+  let strategy = "exploit";
+  if (exploreRate > 0 && topSel.some(function (s) { return history.indexOf(s.dish.name) < 0; })) {
+    if (Math.random() < exploreRate) {
+      const idx = topSel.findIndex(function (s) { return history.indexOf(s.dish.name) < 0; });
+      if (idx > 0) {
+        const chosenOne = topSel[idx];
+        topSel.splice(idx, 1);
+        topSel.unshift(chosenOne);
+      }
+      strategy = "explore";
+    }
+  }
+  const top3 = [entry(topSel[0], strategy)].concat(topSel.slice(1).map(function (s) { return entry(s, "exploit"); }));
+  const exploreEntry = explorePick ? entry(explorePick, "explore") : null;
 
   const first = top3[0];
   return {
