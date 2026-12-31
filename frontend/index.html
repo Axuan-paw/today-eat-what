@@ -70,6 +70,7 @@
   .btn:active { transform: translateY(1px); }
   .btn.primary { background: linear-gradient(135deg, #d9772b, #b8551a); color: #fff7ea; box-shadow: 0 6px 16px rgba(184, 85, 26, .24); }
   .btn.ghost { background: var(--card2); color: #7a5c3a; border: 1px solid var(--line); }
+  .btn.danger { background: linear-gradient(135deg, #d9534f, #b02a26); color: #fff7ea; box-shadow: 0 6px 16px rgba(176, 42, 38, .22); }
   .hint { font-size: 11px; color: var(--muted); line-height: 1.6; margin-top: 6px; }
   .foot { text-align: center; color: var(--muted); font-size: 11px; margin-top: 14px; line-height: 1.5; }
 
@@ -123,6 +124,12 @@
   .chat-msg.user { align-self: flex-end; background: #e8c9a0; color: #3a2a1a; }
   .chat-msg.ai { align-self: flex-start; background: #f4ecdf; color: #5a4632; }
   .chat-input-row { display: flex; gap: 8px; }
+  .chat-suggest { margin-top: 8px; padding: 9px 10px; border: 1px dashed #e7cda9; border-radius: 12px; background: #fffaf1; display: flex; flex-direction: column; gap: 6px; }
+  .chat-suggest[hidden] { display: none !important; }
+  .chat-suggest-label { font-size: 11px; color: var(--muted); }
+  .chat-suggest-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chat-suggest-chip { border: 1px solid var(--line); background: var(--card); color: #6b4b2c; border-radius: 999px; padding: 5px 10px; font-size: 12px; cursor: pointer; font-family: inherit; text-align: left; transition: background .15s, border-color .15s; }
+  .chat-suggest-chip:hover { background: var(--accent-soft); border-color: #f0d3ad; color: var(--accent2); }
 
   /* ===== 菜单列表 ===== */
   .filter-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
@@ -251,6 +258,13 @@
   .pager-row { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 8px; }
   #addPanel .card-title { margin-bottom: 0; }
   #addPanel .form-grid { gap: 8px; }
+  /* 二次确认弹窗：删除 / 保存修改等操作防误触 */
+  .confirm-overlay { position: fixed; inset: 0; z-index: 60; background: rgba(58, 42, 26, .38); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .confirm-overlay[hidden] { display: none !important; }
+  .confirm-dialog { width: min(420px, 100%); background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 14px; box-shadow: 0 18px 50px rgba(58, 42, 26, .28); }
+  .confirm-dialog h3 { margin: 0 0 8px; font-size: 17px; color: #4a2f18; }
+  .confirm-dialog p { margin: 0 0 14px; font-size: 13px; line-height: 1.7; color: #5a4632; white-space: pre-line; word-break: break-word; }
+  .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
   @media (max-width: 860px) {
     .app { flex-direction: column; padding: 10px 10px 30px; gap: 10px; }
@@ -328,6 +342,10 @@
           <span class="hint" style="margin:0">可改菜名；点 × 删掉不想选的</span>
         </div>
       </div>
+      <div class="chat-suggest" id="chatSuggest" hidden>
+        <span class="chat-suggest-label">可以这样问（点一下直接发送）：</span>
+        <div class="chat-suggest-chips" id="chatSuggestChips"></div>
+      </div>
       <div class="chat-input-row">
         <button class="icon-btn" id="visionBtn" title="上传外卖截图识别">📷</button>
         <input type="file" id="visionFile" accept="image/*" hidden />
@@ -393,11 +411,40 @@
             <label class="field"><span>家乡</span>
               <select id="profileHometown">
                 <option value="">-- 请选择 --</option>
-                <option value="四川">四川</option>
-                <option value="湖南">湖南</option>
-                <option value="上海">上海</option>
-                <option value="广东">广东</option>
                 <option value="北京">北京</option>
+                <option value="天津">天津</option>
+                <option value="河北">河北</option>
+                <option value="山西">山西</option>
+                <option value="内蒙古">内蒙古</option>
+                <option value="辽宁">辽宁</option>
+                <option value="吉林">吉林</option>
+                <option value="黑龙江">黑龙江</option>
+                <option value="上海">上海</option>
+                <option value="江苏">江苏</option>
+                <option value="浙江">浙江</option>
+                <option value="安徽">安徽</option>
+                <option value="福建">福建</option>
+                <option value="江西">江西</option>
+                <option value="山东">山东</option>
+                <option value="河南">河南</option>
+                <option value="湖北">湖北</option>
+                <option value="湖南">湖南</option>
+                <option value="广东">广东</option>
+                <option value="广西">广西</option>
+                <option value="海南">海南</option>
+                <option value="重庆">重庆</option>
+                <option value="四川">四川</option>
+                <option value="贵州">贵州</option>
+                <option value="云南">云南</option>
+                <option value="西藏">西藏</option>
+                <option value="陕西">陕西</option>
+                <option value="甘肃">甘肃</option>
+                <option value="青海">青海</option>
+                <option value="宁夏">宁夏</option>
+                <option value="新疆">新疆</option>
+                <option value="香港">香港</option>
+                <option value="澳门">澳门</option>
+                <option value="台湾">台湾</option>
                 <option value="其他">其他</option>
               </select>
             </label>
@@ -833,6 +880,17 @@
 
     <div class="foot" id="foot">正在连接后端…</div>
   </main>
+</div>
+
+<div class="confirm-overlay" id="confirmOverlay" hidden>
+  <div class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <h3 id="confirmTitle">确认操作</h3>
+    <p id="confirmMessage"></p>
+    <div class="confirm-actions">
+      <button class="btn ghost" id="confirmCancel" type="button">取消</button>
+      <button class="btn primary" id="confirmOk" type="button">确认</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -2148,6 +2206,20 @@ async function addDish(forceDetailed) {
     }
   }
 
+  if (isEdit) {
+    const ok = await askConfirm({
+      title: "确认保存修改",
+      message: "确定保存对「" + name + "」的修改吗？",
+      confirmText: "确认保存修改",
+      cancelText: "取消",
+      danger: false,
+    });
+    if (!ok) {
+      setAddMsg("已取消保存，当前修改未提交", "ok");
+      return;
+    }
+  }
+
   try {
     const st = isEdit
       ? await store.updateDish(editingDishId, dish)
@@ -2179,17 +2251,74 @@ async function addDish(forceDetailed) {
   }
 }
 
+let confirmResolver = null;
+
+function askConfirm(options) {
+  const opts = options || {};
+  const overlay = document.getElementById("confirmOverlay");
+  if (!overlay) {
+    const fallback = typeof window !== "undefined" && typeof window.confirm === "function"
+      ? window.confirm(opts.message || "确认操作？")
+      : true;
+    return Promise.resolve(!!fallback);
+  }
+  const titleEl = document.getElementById("confirmTitle");
+  const msgEl = document.getElementById("confirmMessage");
+  const okBtn = document.getElementById("confirmOk");
+  const cancelBtn = document.getElementById("confirmCancel");
+  if (titleEl) titleEl.textContent = opts.title || "确认操作";
+  if (msgEl) msgEl.textContent = opts.message || "确定继续吗？";
+  if (okBtn) {
+    okBtn.textContent = opts.confirmText || "确认";
+    okBtn.className = "btn " + (opts.danger ? "danger" : "primary");
+  }
+  if (cancelBtn) cancelBtn.textContent = opts.cancelText || "取消";
+  if (confirmResolver) {
+    const old = confirmResolver;
+    confirmResolver = null;
+    old(false);
+  }
+  overlay.hidden = false;
+  if (okBtn && typeof okBtn.focus === "function") {
+    try { okBtn.focus(); } catch (e) {}
+  }
+  return new Promise(function (resolve) { confirmResolver = resolve; });
+}
+
+function finishConfirm(ok) {
+  const overlay = document.getElementById("confirmOverlay");
+  if (overlay) overlay.hidden = true;
+  const resolver = confirmResolver;
+  confirmResolver = null;
+  if (resolver) resolver(!!ok);
+}
+
 async function removeDish(id) {
   const target = state.dishes.find(function (d) { return dishKey(d) === String(id); });
   if (target && !target.is_mine) {
     setManageMsg("系统菜品不可删除，只能查看或编辑", "err");
     return;
   }
+  if (!target) {
+    setManageMsg("找不到要删除的菜品，请刷新后重试", "err");
+    return;
+  }
+  const ok = await askConfirm({
+    title: "确认删除菜品",
+    message: "确定要删除「" + target.name + "」吗？\n删除后无法恢复。",
+    confirmText: "确认删除",
+    cancelText: "取消",
+    danger: true,
+  });
+  if (!ok) {
+    setManageMsg("已取消删除（" + target.name + "）", "ok");
+    return;
+  }
   try {
     const st = await store.removeDish(id);
     applyState(st);
     renderAll();
-    setManageMsg("已删除 ✓" + (target ? "（" + target.name + "）" : ""), "ok");
+    setManageMsg("已删除 ✓（" + target.name + "）", "ok");
   } catch (e) {
     setManageMsg("删除失败：" + (e && e.message ? e.message : e), "err");
   }
@@ -2332,6 +2461,17 @@ function renderHistory() {
 }
 
 document.getElementById("pickBtn").addEventListener("click", pick);
+(function bindConfirmDialogEvents() {
+  const okBtn = document.getElementById("confirmOk");
+  const cancelBtn = document.getElementById("confirmCancel");
+  const overlay = document.getElementById("confirmOverlay");
+  if (okBtn) okBtn.addEventListener("click", function () { finishConfirm(true); });
+  if (cancelBtn) cancelBtn.addEventListener("click", function () { finishConfirm(false); });
+  if (overlay) overlay.addEventListener("click", function (e) { if (e && e.target === overlay) finishConfirm(false); });
+  document.addEventListener("keydown", function (e) {
+    if (e && e.key === "Escape" && confirmResolver) finishConfirm(false);
+  });
+})();
 document.getElementById("addBtn").addEventListener("click", function () { addDish(false); });
 document.getElementById("suggestBtn").addEventListener("click", suggestTags);
 document.getElementById("suggestConfirmBtn").addEventListener("click", function () { addDish(true); });
@@ -2530,6 +2670,47 @@ function setLastRecContext(r) {
   };
 }
 
+function chatSuggestionItems() {
+  const items = [];
+  const name = lastRecContext && lastRecContext.dish_name ? String(lastRecContext.dish_name) : "";
+  if (name) {
+    items.push({ label: "「" + name + "」辣不辣？", text: name + "辣不辣？" });
+    items.push({ label: "为什么推荐「" + name + "」？", text: "为什么推荐" + name + "？" });
+    items.push({ label: "「" + name + "」多少钱？", text: name + "多少钱？" });
+    items.push({ label: "换一批别的", text: "换一批" });
+    items.push({ label: "想换清淡一点的", text: "想吃清淡一点的" });
+    return items;
+  }
+  items.push({ label: "一个人随便吃点，简单实惠就行", text: "一个人随便吃点，简单实惠就行" });
+  items.push({ label: "两个人吃，预算 50 以内，清淡一点", text: "两个人吃，预算 50 以内，清淡一点" });
+  items.push({ label: "今天想解压，想吃点重口过瘾的", text: "今天想解压，想吃点重口过瘾的" });
+  items.push({ label: "想减脂，有没有低脂高蛋白的推荐？", text: "想减脂，有没有低脂高蛋白的推荐？" });
+  items.push({ label: "早餐吃什么比较合适？", text: "早餐吃什么比较合适？" });
+  return items;
+}
+
+function renderChatSuggestions() {
+  const chips = document.getElementById("chatSuggestChips");
+  if (!chips) return;
+  const items = chatSuggestionItems();
+  chips.innerHTML = items.map(function (it) {
+    return '<button type="button" class="chat-suggest-chip" data-suggest="' + esc(it.text) + '">' + esc(it.label) + "</button>";
+  }).join("");
+}
+
+function showChatSuggestions() {
+  const input = document.getElementById("chatInput");
+  const box = document.getElementById("chatSuggest");
+  if (!box || (input && input.disabled)) return;
+  renderChatSuggestions();
+  box.hidden = false;
+}
+
+function hideChatSuggestions() {
+  const box = document.getElementById("chatSuggest");
+  if (box) box.hidden = true;
+}
+
 async function recordFeedback(action, dishName, source) {
   try {
     await ApiStore._request("/api/chat/feedback", {
@@ -2658,6 +2839,7 @@ async function sendChat(presetText) {
   const isPreset = typeof presetText === "string";
   const text = isPreset ? presetText.trim() : (((input && input.value) || "").trim());
   if (!text) return;
+  hideChatSuggestions();
   const recentBefore = loadRecentShown();
   const priorTurns = chatTurns.slice(-CHAT_TURNS_MAX);
   appendChat("user", text);
@@ -2730,8 +2912,43 @@ async function sendChat(presetText) {
 }
 
 document.getElementById("chatSend").addEventListener("click", function () { sendChat(); });
-document.getElementById("chatInput").addEventListener("keydown", function (e) {
-  if (e.key === "Enter") sendChat();
+const chatInputEl = document.getElementById("chatInput");
+if (chatInputEl) {
+  chatInputEl.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") {
+      sendChat();
+    } else if (e.key === "Escape") {
+      hideChatSuggestions();
+    }
+  });
+  chatInputEl.addEventListener("focus", showChatSuggestions);
+  chatInputEl.addEventListener("click", showChatSuggestions);
+  chatInputEl.addEventListener("input", function () {
+    if ((chatInputEl.value || "").trim()) hideChatSuggestions();
+  });
+}
+const chatSuggestEl = document.getElementById("chatSuggest");
+if (chatSuggestEl) {
+  chatSuggestEl.addEventListener("mousedown", function (e) { e.preventDefault(); });
+  chatSuggestEl.addEventListener("click", function (e) {
+    const chip = e.target && e.target.closest ? e.target.closest(".chat-suggest-chip") : null;
+    if (!chip) return;
+    const text = chip.getAttribute("data-suggest") || "";
+    if (!text) return;
+    const input = document.getElementById("chatInput");
+    if (input) input.value = text;
+    hideChatSuggestions();
+    sendChat();
+  });
+}
+document.addEventListener("click", function (e) {
+  const box = document.getElementById("chatSuggest");
+  if (!box || box.hidden) return;
+  const input = document.getElementById("chatInput");
+  const target = e && e.target;
+  if (target === input) return;
+  if (target && target.closest && target.closest("#chatSuggest")) return;
+  hideChatSuggestions();
 });
 
 // ===== M3-g：外卖截图识别 → 可编辑列表 → 确认后进对话推荐 =====
@@ -2914,6 +3131,7 @@ function showView(name) {
   });
   if (name === "settings") { loadSettings(); loadUsage(); loadCapabilities(); }
   if (name === "manage") renderList();
+  if (name !== "chat") hideChatSuggestions();
 }
 
 function renderAvoidBanner() {
@@ -3351,6 +3569,7 @@ function clearChatForIdentitySwitch() {
   if (welcome && welcome.hidden !== undefined) welcome.hidden = false;
   chatTurns = [];
   lastRecContext = null;
+  hideChatSuggestions();
 }
 
 async function reloadStateForIdentity() {
