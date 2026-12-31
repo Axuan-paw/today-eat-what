@@ -3,7 +3,7 @@
 跑法（仓库根目录）：
     backend\\.venv\\Scripts\\python.exe tests\\v3-auth-test.py
 
-覆盖 docs/37 §一 验收 1~6：
+覆盖 docs/02-规划与手册/37-企业级要素补充-调用治理与配置隔离.md §一 验收 1~6：
 - 注册 A/B、登录、/me、重复用户名 409、弱密码 422、错密码 401（统一文案）
 - A/B 偏好（忌口）与历史互不可见；A 能看到自己的；匿名仍是默认用户（Axuan）旧行为
 - 错 token / 过期 token 按匿名回落（不 500）；logout 后旧 token 失效

@@ -1,7 +1,7 @@
 """规则引擎：从 frontend/index.html 的 mergeAvoid / scoreDish / filterDishes / recommend 迁到 Python。
 
 迁移口径：以 V1 前端代码现状为准（8 条规则与权重保持一致）。
-新增（docs/01 §7.1 决策 7）：profile.meal_period ∈ dish.meal_tags → +15（MEAL_PERIOD_BONUS）。
+新增（docs/01-核心契约/01-设计终稿.md §7.1 决策 7）：profile.meal_period ∈ dish.meal_tags → +15（MEAL_PERIOD_BONUS）。
 
 约定：
 - 全程纯函数，不依赖数据库 / FastAPI（输入是 dict，输出是 dict）——方便写对照脚本
@@ -97,7 +97,7 @@ def score_dish(dish: dict, profile: dict, avoid: dict) -> dict:
 
         # 增肌：要高蛋白、热量够，且不能是油炸/重油（炸鸡 / 炸串这类不因「增肌」加分）
         # 只按 calories>=600 判会把披萨、扬州炒饭判成增肌，验收时被指出「弹炸鸡不合理」就是这个坑
-        # V3 优化：按 docs/32 口径补上 heaviness != heavy，避免重油川菜吃满增肌分
+        # V3 优化：按 docs/04-数据与内容/32-菜品标签补全规则库（给模型的提示词）.md 口径补上 heaviness != heavy，避免重油川菜吃满增肌分
         if (
             "增肌" in goals
             and calories is not None

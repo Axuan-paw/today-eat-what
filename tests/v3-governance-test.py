@@ -3,7 +3,7 @@
 跑法（仓库根目录）：
     backend\\.venv\\Scripts\\python.exe tests\\v3-governance-test.py
 
-覆盖 docs/37 §二 验收 1~5：
+覆盖 docs/02-规划与手册/37-企业级要素补充-调用治理与配置隔离.md §二 验收 1~5：
 1) mock 连调 /api/chat/recommend 3 次 → usage calls/ok_calls +3、latency 有值、tokens 与成本按价目算对、by_model 有项
 2) LLM_MOCK_MODE=bad_json 调一次 → source="rule"，failed_calls +1、ok_calls 不变
 3) LLM_RATE_LIMIT_PER_MIN=2 连调 3 次 → 第 1/2 次 llm，第 3 次 source="rule" 且 reply 含「限流」，进程不挂

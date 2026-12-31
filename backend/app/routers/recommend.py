@@ -1,7 +1,7 @@
 """推荐路由：POST /api/recommend。
 
 入参：{profile, opts}（菜从数据库读，不由前端传）
-返回：{dish, reason, source, strategy, debug?}，与 docs/01 §3.1 的 recommend() 一致
+返回：{dish, reason, source, strategy, debug?}，与 docs/01-核心契约/01-设计终稿.md §3.1 的 recommend() 一致
 """
 
 from __future__ import annotations

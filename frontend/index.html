@@ -727,7 +727,7 @@
       </div>
       <div class="card">
         <details>
-          <summary class="card-title" style="cursor:pointer;margin:0">标签补全规则库（简版摘要，完整见 docs/32）</summary>
+          <summary class="card-title" style="cursor:pointer;margin:0">标签补全规则库（简版摘要，完整见 docs/04-数据与内容/32-菜品标签补全规则库（给模型的提示词）.md）</summary>
           <div class="hint">
             只用 69 词表、不许造词：菜系 11（川湘/粤式/江浙/北方/东北/西北/云贵/其他/日韩/东南亚/西式）、类型 15、口味 7（川味/重口/清淡/辣/酸甜/鲜/甜）、健康 4 个可挂菜（高蛋白/油炸/低脂/蔬菜；减脂/增肌/控糖 是目标词不挂菜）、心情 7、时段 5、忌口食材 17。
             模型补全结果需你确认后才写入；模型不可用时按简略保存（tags_complete=0），不阻塞加菜。
@@ -906,7 +906,7 @@ function esc(s) {
 
 // ============================================================
 // 存储层（V2-E）：LocalStore（浏览器本地）/ ApiStore（FastAPI 后端）
-// 接口签名同 docs/01 §3.2：load / save / addDish / removeDish / updateProfile / pushHistory
+// 接口签名同 docs/01-核心契约/01-设计终稿.md §3.2：load / save / addDish / removeDish / updateProfile / pushHistory
 // 外层 store 负责降级：网络失败/超时 → LocalStore；业务错误(4xx) 原样抛给界面
 // ============================================================
 const API_BASE = (typeof window !== "undefined" && window.API_BASE) || "http://127.0.0.1:8000";

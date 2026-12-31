@@ -100,7 +100,7 @@ SELECT dish_id, option_name, option_value, COUNT(*) AS n
 FROM dish_options
 GROUP BY dish_id, option_name, option_value HAVING n > 1 OR CHAR_LENGTH(option_value) > 20;
 
-SELECT '== 15. 油炸 70 道名单（与 docs/36 一致）==' AS section;
+SELECT '== 15. 油炸 70 道名单（与 docs/03-交付与记录/36-扩菜至1000记录.md 一致）==' AS section;
 SET SESSION group_concat_max_len = 100000;
 SELECT t.name, COUNT(*) AS n, GROUP_CONCAT(d.name ORDER BY d.id SEPARATOR '、') AS dishes
 FROM dish_tags dt JOIN tags t ON t.id = dt.tag_id JOIN dishes d ON d.id = dt.dish_id

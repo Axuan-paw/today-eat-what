@@ -1,6 +1,6 @@
 """模型设置读写：backend/.env 中的 LLM_* / VISION_* 配置（脱敏返回）。
 
-约定（docs/33 §4.2、docs/34 §2.2）：
+约定（docs/02-规划与手册/33-V3需求与设计规划.md §4.2、docs/02-规划与手册/34-V3执行手册.md §2.2）：
 - .env 一行一条 KEY=VALUE；本模块只改自己关心的键，保留其他行与注释；UTF-8 无 BOM。
 - GET 的返回结构里**永不出现 api_key 字面量**，只给 api_key_set: bool。
 - 运行时解析（get_llm_runtime）：环境变量优先于 .env（测试用 LLM_PROVIDER=mock 不改项目 .env），

@@ -3,7 +3,7 @@
 跑法（仓库根目录）：
     backend\\.venv\\Scripts\\python.exe tests\\v3-dishes-test.py
 
-覆盖 docs/34 M3-f：
+覆盖 docs/02-规划与手册/34-V3执行手册.md M3-f：
 - 菜品返回新增 owner_id / is_mine / tags_complete；系统菜 owner_id=null
 - POST mode=simple → tags_complete=0；mode 缺省 detailed → 1；非法 mode → 422
 - GET /api/dishes?include_mine=1|0 可见性；A/B 互相看不到对方自建菜

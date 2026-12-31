@@ -89,7 +89,7 @@ class DishOut(BaseModel):
 
 
 class SuggestTagsIn(BaseModel):
-    """POST /api/dishes/suggest-tags 入参（docs/33 §4.4）。"""
+    """POST /api/dishes/suggest-tags 入参（docs/02-规划与手册/33-V3需求与设计规划.md §4.4）。"""
 
     name: str = Field(min_length=1, max_length=50)
     cuisine: Optional[str] = Field(default=None, max_length=20)

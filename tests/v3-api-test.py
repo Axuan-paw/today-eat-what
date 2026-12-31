@@ -3,7 +3,7 @@
 跑法（仓库根目录）：
     backend\\.venv\\Scripts\\python.exe tests\\v3-api-test.py
 
-覆盖 docs/34 §9：
+覆盖 docs/02-规划与手册/34-V3执行手册.md §9：
 1. /api/settings/llm GET/PUT/test（key 脱敏）
 2. /api/system/capabilities
 3. /api/chat/recommend（mock ok → source=llm）

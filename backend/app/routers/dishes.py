@@ -30,7 +30,7 @@ TAG_GROUPS: dict[str, tuple[str, ...]] = {
     "tags": ("taste", "type", "ingredient", "health"),
 }
 
-# docs/32 的菜品标签词表：共 66 个（health 只含菜上可挂的 4 个；
+# docs/04-数据与内容/32-菜品标签补全规则库（给模型的提示词）.md 的菜品标签词表：共 66 个（health 只含菜上可挂的 4 个；
 # 减脂/增肌/控糖 是用户目标词，不接受模型补全到菜上）。
 VOCAB: dict[str, tuple[str, ...]] = {
     "cuisine": ("川湘", "江浙", "粤式", "北方", "西北", "日韩", "西式", "东北", "云贵", "东南亚", "其他"),
@@ -129,7 +129,7 @@ def _first_valid(values, allowed: tuple[str, ...]) -> str | None:
 
 
 def _rule_suggestion(payload: SuggestTagsIn, known: dict[str, list[str]] | None = None) -> dict:
-    """模型不可用时的保守默认（docs/34 M3-f）：保留已填，缺项给默认，其余空/null。"""
+    """模型不可用时的保守默认（docs/02-规划与手册/34-V3执行手册.md M3-f）：保留已填，缺项给默认，其余空/null。"""
     if known is None:
         known = _group_known_tags(payload.known_tags)
     cuisine = _first_valid([payload.cuisine] + known["cuisine"], VOCAB["cuisine"]) or "其他"

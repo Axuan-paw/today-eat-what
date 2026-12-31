@@ -132,7 +132,7 @@ def main() -> int:
         "tags": ["川湘", "高蛋白", "家常菜"], "suitableMood": [], "price": 30,
     }, "增肌")
     check(
-        "增肌：heaviness=heavy → 不给增肌分（补上 docs/32 口径）",
+        "增肌：heaviness=heavy → 不给增肌分（补上 docs/04-数据与内容/32-菜品标签补全规则库（给模型的提示词）.md 口径）",
         not has_muscle_hit(r) and r["score"] == 0,
         f"score={r['score']} hits={r['hits']}",
     )
