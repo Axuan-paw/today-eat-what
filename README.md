@@ -39,6 +39,8 @@ today-eat-what/
 │   └── config.example.js    # 可选：本地 API 地址模板（复制为 config.local.js）
 ├── db/                      # schema / seed / 扩菜补丁 / 迁移 SQL / 校验脚本
 ├── tests/                   # 回归测试（Python + Node）
+├── launcher/                # Windows 一键启动器源码（launcher.py / 首次配置向导 / VBS / 图标）
+├── tools/                   # 便携启动包构建脚本
 ├── docs/                    # 设计、执行手册、交付记录与看板
 └── README.md
 ```
@@ -98,6 +100,21 @@ ollama serve
 ```
 
 默认文本模型为本地 Ollama；未启动时系统自动降级规则引擎并提示。视觉识别不接本地 Ollama。
+
+### 5. 一键启动包（Windows 便携版）
+
+构建命令（仓库根目录，需要已有 `backend\.venv` 依赖）：
+
+```powershell
+backend\.venv\Scripts\python.exe tools\build_portable.py
+```
+
+产物：
+
+- 目录：`dist\今天吃什么-v4.6-便携启动包\`（可直接双击使用）
+- 压缩包：`dist\今天吃什么-v4.6-便携启动包.zip`（不含任何私密配置）
+
+包内自带便携 Python 3.14、后端依赖、前端页面、启动器与图标，不需要另装 Python。首次运行弹出数据库配置向导，只把 `DB_*` 保存到包内 `data\config.env`（该目录不进入 zip，发给别人前删除 `data` 即可）。之后双击桌面「今天吃什么」或包内「启动今天吃什么.bat」会自动启动后端 `:8000` + 前端 `:5173` 并打开浏览器；包内「停止今天吃什么.bat」只停止由启动器拉起的进程；移动启动包后双击「创建桌面快捷方式.bat」可重建快捷方式（使用当前包位置和图标）。
 
 ## 配置与边界
 
