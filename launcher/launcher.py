@@ -123,14 +123,62 @@ def health_ok(timeout: float = 1.5) -> bool:
         return False
 
 
-def open_browser() -> None:
+def open_browser() -> bool:
+    """显式拉起 Edge/Chrome/Firefox，失败再退回系统关联；避免 os.startfile 静默失败。"""
+    candidates: list[tuple[str, list[str]]] = []
+    override = os.environ.get("TODAY_EAT_BROWSER", "").strip()
+    if override:
+        candidates.append((override, ["--new-window", FRONTEND_URL]))
+    for base in (os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", "")):
+        if not base:
+            continue
+        candidates.append((str(Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe"), ["--new-window", FRONTEND_URL]))
+        candidates.append((str(Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe"), ["--new-window", FRONTEND_URL]))
+    for base in (os.environ.get("ProgramFiles", ""), os.environ.get("ProgramFiles(x86)", "")):
+        if not base:
+            continue
+        candidates.append((str(Path(base) / "Mozilla Firefox" / "firefox.exe"), ["-new-window", FRONTEND_URL]))
+
+    tried: list[str] = []
+    for exe, args in candidates:
+        if not exe or not Path(exe).exists():
+            continue
+        try:
+            flags = 0
+            for name in ("DETACHED_PROCESS", "CREATE_NEW_PROCESS_GROUP"):
+                flags |= getattr(subprocess, name, 0)
+            proc = subprocess.Popen(
+                [exe, *args],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=flags,
+            )
+            log(f"browser launched: {Path(exe).name} pid={proc.pid}")
+            return True
+        except Exception as exc:  # noqa: BLE001
+            tried.append(f"{Path(exe).name}: {exc}")
+
     try:
         os.startfile(FRONTEND_URL)  # type: ignore[attr-defined]
-    except Exception:
-        try:
-            webbrowser.open(FRONTEND_URL)
-        except Exception:
-            show_error(f"服务已启动，但没能自动打开浏览器。\n请手动访问：\n{FRONTEND_URL}")
+        log("browser launched via os.startfile")
+        return True
+    except Exception as exc:  # noqa: BLE001
+        tried.append(f"os.startfile: {exc}")
+    try:
+        if webbrowser.open(FRONTEND_URL, new=2):
+            log("browser launched via webbrowser")
+            return True
+    except Exception as exc:  # noqa: BLE001
+        tried.append(f"webbrowser: {exc}")
+
+    log("browser open failed: " + " | ".join(tried))
+    show_error(
+        "服务已启动，但没能自动打开浏览器。\n"
+        f"请手动访问：\n{FRONTEND_URL}\n\n"
+        f"（日志：{LOGS / 'launcher.log'}）"
+    )
+    return False
 
 
 def kill_tree(pid: int) -> None:
@@ -224,10 +272,12 @@ def start_processes(env: dict[str, str]) -> tuple[subprocess.Popen, subprocess.P
 
 def main() -> int:
     log("launcher start")
+    no_browser = "--no-browser" in sys.argv[1:]
 
     if health_ok() and port_open(FRONTEND_PORT):
-        log("existing service healthy; open browser")
-        open_browser()
+        log("existing service healthy")
+        if not no_browser:
+            open_browser()
         return 0
 
     if PID_FILE.exists():
@@ -336,7 +386,8 @@ def main() -> int:
             encoding="utf-8",
         )
         log(f"started backend={backend.pid} frontend={frontend.pid}")
-        open_browser()
+        if not no_browser:
+            open_browser()
         return 0
     except Exception as exc:
         log(f"launcher exception: {exc!r}")
