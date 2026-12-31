@@ -173,40 +173,60 @@ def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int
             "hits": score_map[eid]["hits"],
             "tier": score_map[eid].get("tier"),
         }
-    elif len(cand_map) >= 4:
-        # 小模型常忽略可选的 explore 字段：候选≥4 且模型没给时，从候选里补 1 道未在 top 的惊喜菜，
-        # 保证前端始终是 3+1；这不是编造（必须来自候选），也不影响 top/dish=top[0]。
-        for did in cand_map:
-            if did not in seen_ids:
-                explore_entry = {
-                    "dish": cand_map[did],
-                    "reason": "换换口味，试试这道没吃过的",
-                    "score": score_map[did]["score"],
-                    "hits": score_map[did]["hits"],
-                    "tier": score_map[did].get("tier"),
-                }
-                break
 
     # 模型不按档位约束选（没选出优秀档）时兜底：用候选里第一道优秀替换 top 最后一条，
     # 保证「有优秀候选时主推必含优秀」；理由用规则命中生成，不编造菜品信息。
+    # 注意：先做优秀替换、再做 explore 去重/兜底，否则 explore 先挑到的那道优秀会被替换进 top，
+    # 导致 top 与 explore 出现同一道菜（DSH 复查 2026-12-31 指出的 bug）。
     if top_entries and not any(e.get("tier") == "excellent" for e in top_entries):
         used_ids = {e["dish"].get("id") for e in top_entries}
+        explore_id = explore_entry["dish"].get("id") if explore_entry else None
+        chosen = None
+        # 优先选不与当前 explore 冲突的优秀候选；若唯一优秀正是 explore，则允许换位后再重选 explore
         for did, dish in cand_map.items():
             meta = score_map.get(did) or {}
-            if meta.get("tier") == "excellent" and did not in used_ids:
-                top_entries[-1] = {
-                    "dish": dish,
-                    "reason": rules.build_reason(meta.get("hits") or [], "exploit"),
-                    "score": meta.get("score", 0),
-                    "hits": meta.get("hits") or [],
-                    "tier": "excellent",
-                }
+            if meta.get("tier") == "excellent" and did not in used_ids and did != explore_id:
+                chosen = did
                 break
+        if chosen is None:
+            for did, dish in cand_map.items():
+                meta = score_map.get(did) or {}
+                if meta.get("tier") == "excellent" and did not in used_ids:
+                    chosen = did
+                    break
+        if chosen is not None:
+            meta = score_map.get(chosen) or {}
+            top_entries[-1] = {
+                "dish": cand_map[chosen],
+                "reason": rules.build_reason(meta.get("hits") or [], "exploit"),
+                "score": meta.get("score", 0),
+                "hits": meta.get("hits") or [],
+                "tier": "excellent",
+            }
     # 第 1 道主推优先优秀：若模型把优秀放在后面，把它换到 top[0]（菜与理由一起移动）
     if top_entries and top_entries[0].get("tier") != "excellent":
         for i, entry in enumerate(top_entries):
             if entry.get("tier") == "excellent":
                 top_entries[0], top_entries[i] = top_entries[i], top_entries[0]
+                break
+
+    # explore 必须与最终 top 不重复；若模型漏给 explore 或被优秀替换挤掉，再从候选里补 1 道
+    final_top_ids = {e["dish"].get("id") for e in top_entries}
+    if explore_entry is not None and explore_entry["dish"].get("id") in final_top_ids:
+        explore_entry = None
+    if explore_entry is None and len(cand_map) >= 4:
+        # 小模型常忽略可选的 explore 字段：候选≥4 时从候选里补 1 道不在最终 top 里的惊喜菜，
+        # 保证前端始终是 3+1；这不是编造（必须来自候选），也不影响 top/dish=top[0]。
+        for did in cand_map:
+            if did not in final_top_ids:
+                meta = score_map[did]
+                explore_entry = {
+                    "dish": cand_map[did],
+                    "reason": "换换口味，试试这道没吃过的",
+                    "score": meta["score"],
+                    "hits": meta["hits"],
+                    "tier": meta.get("tier"),
+                }
                 break
 
     reply = data.get("reply")

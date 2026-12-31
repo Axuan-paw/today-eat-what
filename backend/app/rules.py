@@ -363,7 +363,11 @@ def filter_dishes(dishes: list[dict], profile: dict) -> list[dict]:
         if any(w in hay for w in hard):
             continue
         if cuisine and cuisine != "不限" and d.get("cuisine") != cuisine:
-            continue
+            # 简略添加的待补全菜若菜系为空或填「其他」，视为菜系未知，不参与菜系硬过滤，
+            # 否则它在打分前就被剔除，65% 保底分永远没有机会生效（DSH 复查 2026-12-31）。
+            incomplete_unknown_cuisine = d.get("tags_complete") == 0 and (not d.get("cuisine") or d.get("cuisine") == "其他")
+            if not incomplete_unknown_cuisine:
+                continue
         price = d.get("price")
         if budget is not None and price is not None and price > budget:
             continue

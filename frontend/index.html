@@ -1595,8 +1595,11 @@ function filterDishes(dishes, profile) {
     // 1. 硬忌口：菜名或标签命中任一词，直接剔除
     const hay = d.name + " " + (d.tags || []).join(" ");
     if (hard.some(w => hay.includes(w))) return false;
-    // 2. 菜系：选了具体菜系才过滤
-    if (profile.cuisine && profile.cuisine !== "不限" && d.cuisine !== profile.cuisine) return false;
+    // 2. 菜系：选了具体菜系才过滤；简略待补全菜菜系为空/「其他」视为未知，跳过菜系硬过滤
+    if (profile.cuisine && profile.cuisine !== "不限" && d.cuisine !== profile.cuisine) {
+      const incompleteUnknownCuisine = d.tags_complete === 0 && (!d.cuisine || d.cuisine === "其他");
+      if (!incompleteUnknownCuisine) return false;
+    }
     // 3. 预算：超预算剔除（注意 null 判断）
     if (profile.budget != null && d.price != null && d.price > profile.budget) return false;
     return true;

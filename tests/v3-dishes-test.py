@@ -519,7 +519,7 @@ def main() -> int:
             stop_proc(p)
         cleanup_users(uids)
         cleanup_test_dishes()
-        with appdb.cursor() as cur:
+        with appdb.cursor(commit=True) as cur:
             cur.execute("DELETE FROM llm_call_log WHERE id > %s", (start_max_id,))
             cur.execute("SELECT COUNT(*) AS c FROM dishes")
             dish_count = int(cur.fetchone()["c"])

@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 from app import db as appdb  # noqa: E402
 from app import prompts  # noqa: E402
+from app.routers import chat as chat_router  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -178,6 +179,36 @@ def main() -> int:
         check(
             "system prompt：要求多轮换新、不重复推荐上一轮菜",
             "最近对话" in prompts.SYSTEM_CHAT and "不要重复推同一道菜" in prompts.SYSTEM_CHAT,
+        )
+
+        # 0.1) _parse_llm_result 去重：7B 漏 explore / explore 恰是唯一优秀时，
+        #      优秀替换与 explore 兜底不能产出同一道菜（DSH 复查 2026-12-31 的 bug）
+        cand2 = {2: {"id": 2, "name": "优秀菜"}, 1: {"id": 1, "name": "标准菜"}}
+        smap2 = {
+            2: {"score": 90, "hits": ["h"], "tier": "excellent"},
+            1: {"score": 70, "hits": ["h"], "tier": "standard"},
+        }
+        res_missing = chat_router._parse_llm_result(
+            {"top": [{"dish_id": 1, "reason": "还不错"}], "explore": None}, cand2, smap2, pool_size=2
+        )
+        top_ids_a = [e["dish"]["id"] for e in res_missing["top"]]
+        exp_id_a = res_missing["explore"]["dish"]["id"] if res_missing.get("explore") else None
+        check(
+            "LLM 解析兜底：top 无优秀且漏 explore → 优秀置顶，top 与 explore 不重复",
+            top_ids_a[0] == 2 and (exp_id_a is None or exp_id_a not in top_ids_a),
+            f"top={top_ids_a} explore={exp_id_a}",
+        )
+        res_exc_explore = chat_router._parse_llm_result(
+            {"top": [{"dish_id": 1, "reason": "还不错"}], "explore": {"dish_id": 2, "reason": "换口味"}},
+            cand2,
+            smap2,
+        )
+        top_ids_b = [e["dish"]["id"] for e in res_exc_explore["top"]]
+        exp_id_b = res_exc_explore["explore"]["dish"]["id"] if res_exc_explore.get("explore") else None
+        check(
+            "LLM 解析兜底：top 无优秀且 explore 恰是唯一优秀 → 优秀进 top，explore 不再重复",
+            top_ids_b[0] == 2 and (exp_id_b is None or exp_id_b not in top_ids_b) and top_ids_b.count(2) == 1,
+            f"top={top_ids_b} explore={exp_id_b}",
         )
 
         proc = start_server("ok")

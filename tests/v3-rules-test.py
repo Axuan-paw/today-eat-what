@@ -350,6 +350,35 @@ def main() -> int:
         f"raw={inc_scored} pool={[(x['score'], x['tier'], x['hits']) for x in inc_pool]}",
     )
 
+    # 13.6) 待补全自建菜菜系为空/「其他」：画像限定具体菜系时不被硬过滤踢掉，65% 保底可生效
+    from app import intent
+    st_other = {**incomplete_dish, "name": "自建其他菜", "cuisine": "其他"}
+    st_west = {**incomplete_dish, "name": "自建西式菜", "cuisine": "西式"}
+    st_complete_other = {**incomplete_dish, "name": "完整其他菜", "cuisine": "其他", "tags_complete": 1}
+    st_cx = {**incomplete_dish, "name": "川湘完整菜", "cuisine": "川湘", "tags_complete": 1}
+    prof_cx = {**prof100, "cuisine": "川湘"}
+    pool_cx = rules.filter_dishes([st_other, st_west, st_complete_other, st_cx], prof_cx)
+    pool_cx_names = [d["name"] for d in pool_cx]
+    scored_cx = [{"dish": d, **rules.score_dish(d, prof_cx, rules.merge_avoid(prof_cx))} for d in pool_cx]
+    elig_cx = rules.qualified_scored(scored_cx, prof_cx)
+    other_entry = next((x for x in elig_cx if x["dish"]["name"] == "自建其他菜"), None)
+    intent_pool, intent_eff, intent_relaxed = intent.build_pool(
+        [st_other, st_west, st_complete_other, st_cx], {**prof100, "cuisine": "不限"}, {"cuisine": "川湘"}
+    )
+    rec_cx = rules.recommend(prof_cx, [st_other, st_west, st_complete_other, st_cx], {"exploreRate": 0, "history": []})
+    check(
+        "待补全菜菜系=其他：画像川湘时仍进池并带 65% 保底/暂估标注；明确菜系/已补全菜不绕过菜系过滤",
+        "自建其他菜" in pool_cx_names and "川湘完整菜" in pool_cx_names
+        and "自建西式菜" not in pool_cx_names and "完整其他菜" not in pool_cx_names
+        and other_entry is not None and other_entry["score"] == 65 and other_entry.get("incompleteDefault") is True
+        and any("标签待补全" in h for h in other_entry["hits"])
+        and "自建其他菜" in [d["name"] for d in intent_pool] and intent_relaxed == [] and intent_eff.get("cuisine") == "川湘"
+        and rec_cx["debug"].get("pool_size") == len(elig_cx) and len(elig_cx) == 1
+        and elig_cx[0]["dish"]["name"] == "自建其他菜" and elig_cx[0]["tier"] == "pass",
+        f"filter={pool_cx_names} other={other_entry and (other_entry['score'], other_entry['tier'], other_entry['hits'])} "
+        f"intent={[d['name'] for d in intent_pool]} relaxed={intent_relaxed} pool_size={rec_cx['debug'].get('pool_size')}",
+    )
+
     # 14) 防重复：最近展示过的菜优先避开；全展示过才允许重复；菜品太少 pool_size=1
     pool8 = [grade_dish(f"优{i}") for i in range(8)]
     recent4 = [f"优{i}" for i in range(4)]
