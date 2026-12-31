@@ -152,6 +152,8 @@ CASES = [
     ("四个人聚餐，有人不吃辣", {"max_spicy": 0, "headcount": 4, "exclude_heavy": True}, {"max_spicy": 0, "exclude_heavy": True}),
     # 口语化边界（Alpha 回归补充）：问句里的「不辣」不能当忌辣；「不要太辣」是微辣而不是想吃辣
     ("这个辣不辣", {"action": "explain"}, None),
+    ("为什么推荐辣椒炒蛋？辣不辣？多少钱？", {"action": "explain"}, None),
+    ("为什么推荐辣椒炒蛋？想吃辣", {"action": "recommend", "taste": ["辣"]}, {}),
     ("不要太辣", {"max_spicy": 2}, {"max_spicy": 2}),
     ("不要放辣，随便推荐", {"max_spicy": 0, "exclude_heavy": True}, {"max_spicy": 0, "exclude_heavy": True}),
     ("不想吃太油的", {"max_spicy": 1, "exclude_heavy": True}, {"max_spicy": 1, "exclude_heavy": True}),
@@ -246,7 +248,7 @@ def main() -> int:
         # 临时条件不能修改长期画像
         st_g, prof_end = call("GET", "/api/profile", token=token)
         check(
-            "32 条临时条件全部未写回长期画像",
+            f"{len(CASES)} 条临时条件全部未写回长期画像",
             st_g == 200 and (prof_end or {}).get("budget") == (prof_after or {}).get("budget")
             and (prof_end or {}).get("avoidHard") == (prof_after or {}).get("avoidHard")
             and (prof_end or {}).get("headcount") == (prof_after or {}).get("headcount"),

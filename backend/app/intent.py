@@ -86,6 +86,19 @@ def parse_intent(message: str | None) -> dict:
             r"甜不甜|咸不咸|几个人吃|够吃吗|够吃|多少钱|价格多少|热量|卡路里|份量|好吃吗|怎么样",
             " ", msg,
         )
+        # 纯追问上一轮菜品（没提新条件）直接走解释：
+        # 否则菜名里的「辣/清淡」（如“为什么推荐辣椒炒蛋”）会被当成新的口味条件而误触发重新推荐。
+        new_condition = re.search(
+            r"想吃|想喝|来点|来份|要辣|要清淡|少辣|少油|清淡点|辣一点|辣点|偏辣|偏清淡|"
+            r"预算|不超过|最多|控制在|以内|以下|左右|换成|换个|换一|重新推荐|不要|不吃|忌口|"
+            r"便宜点|便宜一点|实惠|省钱|减脂|减肥|低卡|增肌|高蛋白|控糖|低糖|"
+            r"早餐|午餐|晚餐|夜宵|下午茶|聚餐|\d+\s*个人|[一二两三四五六七八九十]\s*个人",
+            msg,
+        )
+        if not new_condition:
+            out["action"] = "explain"
+            out["has_constraint"] = False
+            return out
 
     # --- 菜系 ---
     for cuisine, words in _CUISINE_ALIASES:
