@@ -5,7 +5,7 @@
 
 比什么：
 1) 2000 道菜 × 12 套 profile：scoreDish 的 score / hits / rejected 两边一致；filterDishes 的候选名单一致
-2) 决策 7 的时段规则（+15，前端没有这条，单独验）
+2) 决策 7 的时段规则（V4.5 起软偏好低权重，数值见 rules.MEAL_PERIOD_BONUS；前端没有这条，单独验）
 3) rules.recommend 的返回结构与策略分支（不依赖数据库随机性：强制 exploit / explore）
 """
 
@@ -115,7 +115,7 @@ def main() -> int:
 
     print(f"1) 与前端对照：{len(PROFILES)} 套 profile × {len(DISHES)} 道菜 = {compared} 组打分，失败 {len(failures)} 项")
 
-    # ---------- 2. 决策 7：时段规则 +15 ----------
+    # ---------- 2. 决策 7：时段规则（V4.5 起降级为 +MEAL_PERIOD_BONUS） ----------
     lmt = next(d for d in DISHES if d["name"] == "麻辣烫")  # meal_tags = 午餐/晚餐/夜宵
     avoid_base = rules.merge_avoid(BASE_PROFILE)
     no_meal = rules.score_dish(lmt, dict(BASE_PROFILE), avoid_base)

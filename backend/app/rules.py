@@ -1,7 +1,9 @@
 """规则引擎：从 frontend/index.html 的 mergeAvoid / scoreDish / filterDishes / recommend 迁到 Python。
 
 迁移口径：以 V1 前端代码现状为准（8 条规则与权重保持一致）。
-新增（docs/01-核心契约/01-设计终稿.md §7.1 决策 7）：profile.meal_period ∈ dish.meal_tags → +15（MEAL_PERIOD_BONUS）。
+新增（docs/01-核心契约/01-设计终稿.md §7.1 决策 7）：profile.meal_period ∈ dish.meal_tags → 加分。
+V4.5（2026-12-31）：口味、本餐时段属于「软偏好」——保留字段与加分，但降为低权重；
+忌口仍是硬过滤（一票否决），菜系/健康目标/预算仍高于软偏好。
 
 约定：
 - 全程纯函数，不依赖数据库 / FastAPI（输入是 dict，输出是 dict）——方便写对照脚本
@@ -15,7 +17,11 @@ from __future__ import annotations
 import random
 
 EXPLORE_RATE_DEFAULT = 0.15
-MEAL_PERIOD_BONUS = 15
+# V4.5：口味/本餐时段降级为软偏好（低权重），避免长期口味或时段盖过减脂/增肌/预算/菜系等主条件。
+# 忌口仍是硬过滤；软偏好只做轻量加分与同分时排序，不再和主条件平权。
+TASTE_BONUS = 5
+MEAL_PERIOD_BONUS = 5
+SOFT_TASTE_TAGS = ("甜", "酸甜", "鲜")
 # V3 推荐分级（2026-12-31）：不再用拍脑袋的固定 40 分，而是按「当前画像理论满分」折算百分比：
 #   优秀 >= 85%，标准 >= 75%，合格 >= 60%；3 道主推按槽位概率从各档抽
 #   （第1道 100% 优秀→缺则降级；第2道 优秀40/标准50/合格10；第3道 优秀35/标准40/合格25），
@@ -86,14 +92,23 @@ def score_dish(dish: dict, profile: dict, avoid: dict) -> dict:
         if taste:
             spicy = dish.get("spicy")
             if "辣" in taste and spicy is not None and spicy >= 3:
-                score += 15
+                score += TASTE_BONUS
                 hits.append("辣度符合你的口味")
             elif "清淡" in taste and spicy is not None and spicy <= 1:
-                score += 15
+                score += TASTE_BONUS
                 hits.append("清淡口味，符合你的偏好")
             if "重口" in taste and dish.get("heaviness") == "heavy":
-                score += 15
+                score += TASTE_BONUS
                 hits.append("重口菜肴，正合你意")
+            if "甜" in taste and "甜" in dish_tags:
+                score += TASTE_BONUS
+                hits.append("甜口，符合你的偏好")
+            if "酸甜" in taste and "酸甜" in dish_tags:
+                score += TASTE_BONUS
+                hits.append("酸甜口，正合你意")
+            if "鲜" in taste and "鲜" in dish_tags:
+                score += TASTE_BONUS
+                hits.append("鲜味，符合你的偏好")
 
         # 增肌：要高蛋白、热量够，且不能是油炸/重油（炸鸡 / 炸串这类不因「增肌」加分）
         # 只按 calories>=600 判会把披萨、扬州炒饭判成增肌，验收时被指出「弹炸鸡不合理」就是这个坑
@@ -149,18 +164,19 @@ def profile_max_score(profile: dict) -> int:
     """当前画像下「单道菜理论可拿到的最高分」（用于 60/75/85 百分比分级）。
 
     各项权重与 score_dish 完全一致：
-      菜系20、减脂25/增肌20（二者互斥，取 25）、心情15、口味15（辣或清淡二选一）
-      + 重口另15、均衡10、控糖15、预算15、时段15。
+      菜系20、减脂25/增肌20（二者互斥，取 25）、心情15、预算15，
+      软偏好：口味每命中一项 5（辣/清淡二选一、重口可叠加、甜/酸甜/鲜各 5）、时段 5。
     同时考虑 heavy 菜拿不到减脂/增肌/均衡/控糖，取「非重口路线」与「重口路线」的较大值。
     """
     cuisine = 20 if profile.get("cuisine") and profile.get("cuisine") != "不限" else 0
     goals = set(profile.get("goals") or [])
     mood = 15 if profile.get("mood") else 0
     budget = 15 if profile.get("budget") is not None else 0
-    meal = 15 if profile.get("meal_period") else 0
+    meal = MEAL_PERIOD_BONUS if profile.get("meal_period") else 0
     taste = set(profile.get("taste") or [])
-    light_taste = 15 if ("辣" in taste or "清淡" in taste) else 0
-    heavy_taste = 15 if "重口" in taste else 0
+    light_taste = TASTE_BONUS if ("辣" in taste or "清淡" in taste) else 0
+    heavy_taste = TASTE_BONUS if "重口" in taste else 0
+    extra_taste = sum(TASTE_BONUS for t in SOFT_TASTE_TAGS if t in taste)
 
     goal_nonheavy = 0
     if "减脂" in goals:
@@ -172,8 +188,8 @@ def profile_max_score(profile: dict) -> int:
     if "控糖" in goals:
         goal_nonheavy += 15
 
-    nonheavy_route = cuisine + mood + budget + meal + goal_nonheavy + light_taste
-    heavy_route = cuisine + mood + budget + meal + light_taste + heavy_taste
+    nonheavy_route = cuisine + mood + budget + meal + goal_nonheavy + light_taste + extra_taste
+    heavy_route = cuisine + mood + budget + meal + light_taste + heavy_taste + extra_taste
     return max(nonheavy_route, heavy_route)
 
 

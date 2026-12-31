@@ -227,11 +227,11 @@ def main() -> int:
         check("搭子硬忌口 15 轮未被越过", bad == 0, f"越界={bad}")
 
         # 扩菜至 1000 后「川湘」池子里有 142 道，再用 avoidHard 逐个排除会越来越脆；
-        # 改成断言规则本身：菜系不限 + 午餐 → 上限 = 均衡10 + 平静15 + 时段15 = 40，且带时段分的菜必带午餐标签
+        # 改成断言规则本身：菜系不限 + 午餐 → 上限 = 均衡10 + 平静15 + 时段5（V4.5 软偏好降权）= 30，且带时段分的菜必带午餐标签
         st, r4, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "meal_period": "午餐"}, "opts": {"exploreRate": 0}})
-        check("meal_period=午餐：返回菜带午餐标签、score=40（均衡10+平静15+时段15）且有时段文案",
+        check("meal_period=午餐：返回菜带午餐标签、score=30（均衡10+平静15+时段5）且有时段文案",
               st == 200 and r4.get("dish") and "午餐" in (r4["dish"].get("meal_tags") or [])
-              and r4["debug"]["score"] == 40 and any("时段" in h for h in r4["debug"]["hits"]),
+              and r4["debug"]["score"] == 30 and any("时段" in h for h in r4["debug"]["hits"]),
               f"dish={r4.get('dish', {}).get('name')} score={r4.get('debug', {}).get('score')}")
         # 早餐未命中：把库里「带早餐标签的菜名」动态全列进 avoidHard，池里只剩不带早餐的菜 → 不应加时段分
         breakfast_names = [d["name"] for d in dishes if "早餐" in (d.get("meal_tags") or [])]
@@ -244,10 +244,12 @@ def main() -> int:
               f"dish={r5.get('dish', {}).get('name')} score={r5.get('debug', {}).get('score')} hits={r5.get('debug', {}).get('hits')}")
 
         st, r6, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "cuisine": "川湘", "taste": ["辣", "重口"], "goals": ["减脂"], "budget": 25, "mood": "低落", "meal_period": "午餐"}, "opts": {"exploreRate": 0}})
-        # 分级后：该画像理论满分 105，优秀线 >=85% = 89.25 分；top[0] 必从优秀池随机（95 的麻辣烫或 90 的辣椒炒蛋）
-        check("画像+时段组合：top[0] 为优秀池（≥85%×105）且带川湘/午餐标签与对应 hits",
-              st == 200 and r6.get("dish") and r6["debug"]["score"] * 100 >= 85 * 105
-              and r6["debug"].get("tier") == "excellent"
+        # 分级后：该画像理论满分 85（川湘20+减脂25+心情15+预算15+时段5+辣5；重口与减脂互斥），
+        # 优秀线 >=85% = 72.25；V4.5 软偏好降权后库里可能没有同时命中全部主条件的优秀菜，
+        # 此时 top[0] 取最高档（至少标准档 >=75%×85）
+        check("画像+时段组合：top[0] 至少标准档（≥75%×85）且带川湘/午餐标签与对应 hits",
+              st == 200 and r6.get("dish") and r6["debug"]["score"] * 100 >= 75 * 85
+              and r6["debug"].get("tier") in ("excellent", "standard")
               and r6["dish"].get("cuisine") == "川湘"
               and "午餐" in (r6["dish"].get("meal_tags") or [])
               and any("符合你偏好的川湘口味" in h for h in r6["debug"]["hits"])

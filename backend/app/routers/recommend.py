@@ -9,7 +9,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from .. import db, rules
+from .. import db, intent, rules
 from ..repo import fetch_dishes
 from .profile import _current_user_id
 
@@ -26,4 +26,8 @@ def recommend(req: RecommendRequest):
     with db.cursor() as cur:
         me = _current_user_id(cur)
         dishes = fetch_dishes(cur, me=me, include_mine=True)
-    return rules.recommend(req.profile, dishes, req.opts)
+    profile = dict(req.profile or {})
+    # V4.5：未手选本餐时段时按本机时间自动推断；不写回画像，返回键保持与旧契约一致。
+    if not profile.get("meal_period"):
+        profile["meal_period"] = intent.parse_local_clock(req.opts).get("meal_period")
+    return rules.recommend(profile, dishes, req.opts)

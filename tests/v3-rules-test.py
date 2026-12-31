@@ -162,10 +162,10 @@ def main() -> int:
         "diningCompanions": [],
     }
     check(
-        "理论满分：均衡10+平静15=25；增肌20+西式20+开心15+清淡15+预算15+午餐15=100；减脂版=105",
+        "理论满分：均衡10+平静15=25；增肌20+西式20+开心15+清淡5+预算15+午餐5=80；减脂版=85",
         rules.profile_max_score(base_prof) == 25
-        and rules.profile_max_score(prof100) == 100
-        and rules.profile_max_score(prof105) == 105,
+        and rules.profile_max_score(prof100) == 80
+        and rules.profile_max_score(prof105) == 85,
         f"base={rules.profile_max_score(base_prof)} prof100={rules.profile_max_score(prof100)} prof105={rules.profile_max_score(prof105)}",
     )
 
@@ -177,28 +177,28 @@ def main() -> int:
         f"grades={grades}",
     )
 
-    # 11) qualified_scored 标记档位；59 分与硬忌口不进池
+    # 11) qualified_scored 标记档位；47 分与硬忌口不进池（prof100 理论满分 80：优秀≥68/标准≥60/合格≥48）
     qs = rules.qualified_scored([
-        {"dish": {"name": "E100"}, "score": 100, "rejected": False},
-        {"dish": {"name": "E85"}, "score": 85, "rejected": False},
-        {"dish": {"name": "S80"}, "score": 80, "rejected": False},
-        {"dish": {"name": "P74"}, "score": 74, "rejected": False},
-        {"dish": {"name": "P60"}, "score": 60, "rejected": False},
-        {"dish": {"name": "X59"}, "score": 59, "rejected": False},
+        {"dish": {"name": "E100"}, "score": 80, "rejected": False},
+        {"dish": {"name": "E75"}, "score": 75, "rejected": False},
+        {"dish": {"name": "S64"}, "score": 64, "rejected": False},
+        {"dish": {"name": "P56"}, "score": 56, "rejected": False},
+        {"dish": {"name": "P48"}, "score": 48, "rejected": False},
+        {"dish": {"name": "X47"}, "score": 47, "rejected": False},
         {"dish": {"name": "REJ"}, "score": float("-inf"), "rejected": True},
     ], prof100)
     tier_map = {x["dish"]["name"]: x["tier"] for x in qs}
     check(
-        "分级池：100/85 优秀、80 标准、74/60 合格；59 与 hard 不入池",
-        tier_map == {"E100": "excellent", "E85": "excellent", "S80": "standard", "P74": "pass", "P60": "pass"},
+        "分级池：80/75 优秀、64 标准、56/48 合格；47 与 hard 不入池",
+        tier_map == {"E100": "excellent", "E75": "excellent", "S64": "standard", "P56": "pass", "P48": "pass"},
         f"tiers={tier_map}",
     )
 
     # 12) 没有菜达到 60% → 退回最高分档；全 0 → 退回全部非违规
     q_fb = rules.qualified_scored([
-        {"dish": {"name": "A"}, "score": 50, "rejected": False},
-        {"dish": {"name": "B"}, "score": 40, "rejected": False},
-        {"dish": {"name": "C"}, "score": 30, "rejected": False},
+        {"dish": {"name": "A"}, "score": 40, "rejected": False},
+        {"dish": {"name": "B"}, "score": 30, "rejected": False},
+        {"dish": {"name": "C"}, "score": 20, "rejected": False},
     ], prof100)
     q_zero = rules.qualified_scored([
         {"dish": {"name": "A"}, "score": 0, "rejected": False},
@@ -223,12 +223,12 @@ def main() -> int:
         return base
 
     menu_tier = [
-        grade_dish("优秀A"),                                             # 100
-        grade_dish("优秀B", price=30),                                   # 85
-        grade_dish("标准A", tags=[], calories=300),                      # 80
-        grade_dish("标准B", tags=[], calories=300),                      # 80
-        grade_dish("合格A", price=30, meal_tags=[]),                     # 70
-        grade_dish("合格B", price=30, meal_tags=[]),                     # 70
+        grade_dish("优秀A"),                                             # 80
+        grade_dish("优秀B", meal_tags=[]),                               # 75
+        grade_dish("标准A", tags=[], calories=300),                      # 60
+        grade_dish("标准B", tags=[], calories=300),                      # 60
+        grade_dish("合格A", tags=[], calories=300, meal_tags=[]),        # 55
+        grade_dish("合格B", tags=[], calories=300, meal_tags=[]),        # 55
     ]
     res_t = rules.recommend(prof100, menu_tier, {"exploreRate": 0, "history": []})
     tiers_t = [e.get("tier") for e in res_t["top"]]
@@ -248,7 +248,7 @@ def main() -> int:
     menu_dist = (
         [grade_dish(f"分优{i}") for i in range(20)]
         + [grade_dish(f"分标{i}", tags=[], calories=300) for i in range(20)]
-        + [grade_dish(f"分合{i}", price=30, meal_tags=[]) for i in range(20)]
+        + [grade_dish(f"分合{i}", tags=[], calories=300, meal_tags=[]) for i in range(20)]
     )
     N_DIST = 4000
     c2, c3 = Counter(), Counter()
@@ -343,7 +343,7 @@ def main() -> int:
         "待补全菜：不因 spicy=0 被误判清淡；分数保底到理论满分 65%（合格档）并标注暂估",
         inc_scored["score"] == 20
         and "清淡口味，符合你的偏好" not in inc_scored["hits"]
-        and len(inc_pool) == 1 and inc_pool[0]["score"] == 65
+        and len(inc_pool) == 1 and inc_pool[0]["score"] == 52
         and inc_pool[0]["tier"] == "pass"
         and inc_pool[0].get("incompleteDefault") is True
         and any("标签待补全" in h for h in inc_pool[0]["hits"]),
@@ -370,7 +370,7 @@ def main() -> int:
         "待补全菜菜系=其他：画像川湘时仍进池并带 65% 保底/暂估标注；明确菜系/已补全菜不绕过菜系过滤",
         "自建其他菜" in pool_cx_names and "川湘完整菜" in pool_cx_names
         and "自建西式菜" not in pool_cx_names and "完整其他菜" not in pool_cx_names
-        and other_entry is not None and other_entry["score"] == 65 and other_entry.get("incompleteDefault") is True
+        and other_entry is not None and other_entry["score"] == 52 and other_entry.get("incompleteDefault") is True
         and any("标签待补全" in h for h in other_entry["hits"])
         and "自建其他菜" in [d["name"] for d in intent_pool] and intent_relaxed == [] and intent_eff.get("cuisine") == "川湘"
         and rec_cx["debug"].get("pool_size") == len(elig_cx) and len(elig_cx) == 1

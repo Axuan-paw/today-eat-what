@@ -140,6 +140,22 @@ def _sanitize_last_recommendation(raw) -> dict:
     return out
 
 
+def _clock_context(profile: dict, parsed: dict, opts: dict) -> tuple[dict, dict]:
+    """按本机时间推断本餐时段：本轮明说 > 长期画像手选 > 本机时钟。
+
+    自动推断只进入本次 eff_profile，不写回画像，也不出现在「本轮临时条件」里。
+    """
+    clock = intent.parse_local_clock(opts)
+    auto_applied = False
+    seed = profile
+    if not parsed.get("meal_period") and not profile.get("meal_period"):
+        seed = dict(profile)
+        seed["meal_period"] = clock["meal_period"]
+        auto_applied = True
+    clock["auto_applied"] = auto_applied
+    return seed, clock
+
+
 def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int, dict], pool_size: int | None = None) -> dict:
     """校验模型 JSON；不合法抛 ValueError（由上层回退规则）。"""
     if not isinstance(data, dict):
@@ -315,7 +331,7 @@ def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int
 def _intent_summary(parsed: dict, relaxed: list[str] | None, used_llm: bool) -> dict:
     applied = intent.describe_applied(parsed)
     constraints = {}
-    for k in ("cuisine", "budget", "taste", "goals", "meal_period", "headcount", "avoid_hard", "max_spicy", "exclude_heavy", "prefer_cheap"):
+    for k in ("cuisine", "budget", "taste", "type", "goals", "meal_period", "headcount", "avoid_hard", "max_spicy", "exclude_heavy", "prefer_cheap"):
         v = parsed.get(k)
         if v is None or v is False or v == []:
             continue
@@ -446,11 +462,14 @@ def chat_recommend(req: ChatIn):
         return _explain_reply(profile, message, opts, dishes, parsed)
 
     # 临时条件过滤候选；无结果逐级放宽（硬忌口不放松）
-    pool, eff_profile, relaxed = intent.build_pool(dishes, profile, parsed)
+    # V4.5：未设置本餐时段时，按前端传入的本机时间自动推断（只作用于本次请求）
+    profile_seed, clock = _clock_context(profile, parsed, opts)
+    pool, eff_profile, relaxed = intent.build_pool(dishes, profile_seed, parsed)
     intent_info = _intent_summary(parsed, relaxed, llm_intent_used)
     if not pool:
         base = _empty_menu_response()
         base["intent"] = intent_info
+        base["clock"] = clock
         return base
 
     avoid = rules.merge_avoid(eff_profile)
@@ -459,6 +478,7 @@ def chat_recommend(req: ChatIn):
     if not scored:
         base = _empty_menu_response()
         base["intent"] = intent_info
+        base["clock"] = clock
         return base
 
     qualified_all = rules.qualified_scored(scored, eff_profile)
@@ -473,6 +493,7 @@ def chat_recommend(req: ChatIn):
     if not top_scored:
         base = _empty_menu_response()
         base["intent"] = intent_info
+        base["clock"] = clock
         return base
 
     # 候选顺序按 优秀→标准→合格 轮转（档内随机），并把档位传给 prompt 供模型均衡挑选
@@ -500,10 +521,12 @@ def chat_recommend(req: ChatIn):
         result = _parse_llm_result(data, cand_map, score_map, pool_size=len(qualified_all))
         result["model"] = runtime.get("model") or None
         result["intent"] = intent_info
+        result["clock"] = clock
         return result
     except Exception as exc:
         fb = _fallback(eff_profile, pool, opts, err=exc, runtime=runtime)
         fb["intent"] = intent_info
+        fb["clock"] = clock
         return fb
 
 

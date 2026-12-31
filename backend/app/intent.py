@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import copy
 import re
+from datetime import datetime
 
 CUISINES = ["川湘", "江浙", "粤式", "北方", "西北", "日韩", "西式", "东北", "云贵", "东南亚", "其他"]
-TASTES = ["清淡", "辣", "重口"]
+TASTES = ["清淡", "辣", "重口", "甜", "酸甜", "鲜"]
+TYPES = ["饭", "面", "粉", "汤", "炸物", "轻食", "粥", "小食", "家常菜", "烧烤", "火锅", "甜品", "饮品", "饼", "凉菜"]
 GOALS = ["减脂", "增肌", "均衡", "控糖"]
 MEALS = ["早餐", "午餐", "晚餐", "下午茶", "夜宵"]
 INGREDIENTS = [
@@ -42,6 +44,7 @@ def empty_intent() -> dict:
         "cuisine": None,
         "budget": None,
         "taste": [],
+        "type": None,
         "goals": [],
         "meal_period": None,
         "headcount": None,
@@ -59,6 +62,46 @@ def _dedupe(items: list) -> list:
         if x not in out:
             out.append(x)
     return out
+
+
+def meal_period_for_clock(hour: int, minute: int = 0) -> str:
+    """按本机时钟推断本餐时段（不联网校时；用户明确设置/本轮明说时优先）。"""
+    mins = int(hour) * 60 + int(minute)
+    if 5 * 60 <= mins < 10 * 60:
+        return "早餐"
+    if 10 * 60 <= mins < 14 * 60 + 30:
+        return "午餐"
+    if 14 * 60 + 30 <= mins < 17 * 60:
+        return "下午茶"
+    if 17 * 60 <= mins < 21 * 60:
+        return "晚餐"
+    return "夜宵"
+
+
+def parse_local_clock(opts: dict | None) -> dict:
+    """读取前端传来的本机时间 HH:MM；缺失/非法时回退服务器本机时间。
+
+    返回 {time, meal_period, source}；source=browser 表示浏览器本机时间，server 表示服务器时间。
+    """
+    opts = opts if isinstance(opts, dict) else {}
+    raw = opts.get("localClock") or opts.get("local_clock") or opts.get("clientClock")
+    if isinstance(raw, dict):
+        raw = raw.get("time")
+    hour = minute = None
+    source = "browser"
+    if isinstance(raw, str):
+        m = re.fullmatch(r"\s*([01]?\d|2[0-3]):([0-5]\d)\s*", raw)
+        if m:
+            hour, minute = int(m.group(1)), int(m.group(2))
+    if hour is None or minute is None:
+        now = datetime.now()
+        hour, minute = now.hour, now.minute
+        source = "server"
+    return {
+        "time": f"{hour:02d}:{minute:02d}",
+        "meal_period": meal_period_for_clock(hour, minute),
+        "source": source,
+    }
 
 
 def parse_intent(message: str | None) -> dict:
@@ -90,6 +133,7 @@ def parse_intent(message: str | None) -> dict:
         # 否则菜名里的「辣/清淡」（如“为什么推荐辣椒炒蛋”）会被当成新的口味条件而误触发重新推荐。
         new_condition = re.search(
             r"想吃|想喝|来点|来份|要辣|要清淡|少辣|少油|清淡点|辣一点|辣点|偏辣|偏清淡|"
+            r"甜的|甜口|酸甜|甜食|鲜味|汤类|想喝.*汤|"
             r"预算|不超过|最多|控制在|以内|以下|左右|换成|换个|换一|重新推荐|不要|不吃|忌口|"
             r"便宜点|便宜一点|实惠|省钱|减脂|减肥|低卡|增肌|高蛋白|控糖|低糖|"
             r"早餐|午餐|晚餐|夜宵|下午茶|聚餐|\d+\s*个人|[一二两三四五六七八九十]\s*个人",
@@ -160,6 +204,22 @@ def parse_intent(message: str | None) -> dict:
     if re.search(r"重口|过瘾|重油|香辣过瘾", cleaned):
         out["taste"] = _dedupe(out["taste"] + ["重口"])
 
+    # V4.5：甜 / 酸甜 / 鲜与「汤」类型——临时想吃，不写回长期口味画像。
+    # 先判「酸甜」，避免「酸甜」被同时拆成「甜」；「鲜」避免误伤「海鲜/新鲜」。
+    if re.search(r"酸甜|糖醋|酸酸甜甜", parse_text):
+        out["taste"] = _dedupe(out["taste"] + ["酸甜"])
+    elif re.search(r"想吃甜|来点甜|吃点甜|甜的|甜口|甜品|甜食|想喝甜|吃甜的|要甜|偏甜", parse_text):
+        out["taste"] = _dedupe(out["taste"] + ["甜"])
+    if re.search(r"想吃鲜|来点鲜|鲜味的|鲜口|偏鲜|吃鲜", parse_text):
+        out["taste"] = _dedupe(out["taste"] + ["鲜"])
+
+    # 汤是菜品 type 标签，不是 taste；排除「汤面/汤粉/汤包/汤圆」等主食/点心误判。
+    soup_wanted = bool(re.search(
+        r"(?:想喝|要喝|喝点|喝碗|来碗|来点|来份|吃|要|整点|整碗|喝)[^，。,.!?！？]{0,3}汤(?!面|粉|包|圆)", parse_text
+    )) or bool(re.search(r"汤(?:类|的)(?!面|粉|包|圆)", parse_text))
+    if soup_wanted:
+        out["type"] = "汤"
+
     # --- 健康目标 ---
     if re.search(r"减脂|减肥|低卡|低热量|瘦身|掉秤", msg):
         out["goals"].append("减脂")
@@ -208,7 +268,7 @@ def parse_intent(message: str | None) -> dict:
 
     # --- 问理由（没有新条件时走解释分支） ---
     has_any = bool(
-        out["cuisine"] or out["budget"] is not None or out["taste"] or out["goals"]
+        out["cuisine"] or out["budget"] is not None or out["taste"] or out["type"] or out["goals"]
         or out["meal_period"] or out["headcount"] is not None or out["avoid_hard"]
         or out["max_spicy"] is not None or out["exclude_heavy"] or out["prefer_cheap"]
     )
@@ -234,6 +294,9 @@ def _valid_intent_value(data: dict) -> dict:
         vals = [t for t in taste if isinstance(t, str) and t in TASTES]
         if vals:
             clean["taste"] = _dedupe(vals)
+    typ = data.get("type")
+    if isinstance(typ, str) and typ in TYPES:
+        clean["type"] = typ
     goals = data.get("goals")
     if isinstance(goals, list):
         vals = [g for g in goals if isinstance(g, str) and g in GOALS]
@@ -277,6 +340,8 @@ def merge_llm_intent(base: dict, llm_data: dict) -> dict:
         out["budget"] = llm["budget"]
     if llm.get("taste"):
         out["taste"] = _dedupe((out.get("taste") or []) + llm["taste"])
+    if not out.get("type") and llm.get("type"):
+        out["type"] = llm["type"]
     if llm.get("goals"):
         out["goals"] = _dedupe((out.get("goals") or []) + llm["goals"]) if out.get("goals") else llm["goals"]
     if not out.get("meal_period") and llm.get("meal_period"):
@@ -292,7 +357,7 @@ def merge_llm_intent(base: dict, llm_data: dict) -> dict:
     if llm.get("prefer_cheap"):
         out["prefer_cheap"] = True
     out["has_constraint"] = bool(
-        out.get("cuisine") or out.get("budget") is not None or out.get("taste") or out.get("goals")
+        out.get("cuisine") or out.get("budget") is not None or out.get("taste") or out.get("type") or out.get("goals")
         or out.get("meal_period") or out.get("headcount") is not None or out.get("avoid_hard")
         or out.get("max_spicy") is not None or out.get("exclude_heavy") or out.get("prefer_cheap")
     )
@@ -345,23 +410,42 @@ def apply_to_profile(profile: dict, parsed: dict) -> dict:
 
 
 def apply_strict_filters(dishes: list[dict], parsed: dict) -> list[dict]:
-    """在 rules.filter_dishes 之后应用辣度/重油/便宜点等严格筛选。"""
+    """在 rules.filter_dishes 之后应用辣度/重油/便宜点/汤类/甜酸甜鲜等严格筛选。"""
     max_spicy = parsed.get("max_spicy")
     exclude_heavy = bool(parsed.get("exclude_heavy"))
     prefer_cheap = bool(parsed.get("prefer_cheap"))
+    want_type = parsed.get("type")
+    # 甜/酸甜/鲜是标签口味：本轮明确想吃时，候选必须带其中至少一个标签；
+    # 无结果时 build_pool 会把这条与辣度/清淡限制一起放宽。
+    want_flavors = [t for t in (parsed.get("taste") or []) if t in ("甜", "酸甜", "鲜")]
     out: list[dict] = []
     for d in dishes:
+        tags = d.get("tags") or []
         spicy = d.get("spicy")
         if max_spicy is not None and spicy is not None and spicy > max_spicy:
             continue
         if exclude_heavy:
-            tags = d.get("tags") or []
             if d.get("heaviness") == "heavy" or "油炸" in tags or "重口" in tags:
                 continue
         if prefer_cheap and d.get("price") is not None and float(d["price"]) > 30:
             continue
+        if want_type and want_type not in tags:
+            continue
+        if want_flavors and not any(t in tags for t in want_flavors):
+            continue
         out.append(d)
     return out
+
+
+def _strict_relax_labels(parsed: dict) -> list[str]:
+    labels: list[str] = []
+    if parsed.get("max_spicy") is not None or parsed.get("exclude_heavy"):
+        labels.append("辣度/清淡限制")
+    if parsed.get("type"):
+        labels.append(f"{parsed['type']}类限制")
+    if any(t in ("甜", "酸甜", "鲜") for t in parsed.get("taste") or []):
+        labels.append("甜/酸甜/鲜口味限制")
+    return labels or ["口味限制"]
 
 
 def build_pool(dishes: list[dict], profile: dict, parsed: dict):
@@ -384,12 +468,15 @@ def build_pool(dishes: list[dict], profile: dict, parsed: dict):
     if pool:
         return pool, eff, relaxed
 
-    # 2) 放宽辣度/清淡/重油限制（保留预算、菜系、忌口）
-    strict_on = parsed.get("max_spicy") is not None or parsed.get("exclude_heavy") or parsed.get("prefer_cheap")
+    # 2) 放宽辣度/清淡/甜酸甜鲜/汤类限制（保留预算、菜系、忌口）
+    strict_on = bool(
+        parsed.get("max_spicy") is not None or parsed.get("exclude_heavy") or parsed.get("prefer_cheap")
+        or parsed.get("type") or any(t in ("甜", "酸甜", "鲜") for t in parsed.get("taste") or [])
+    )
     if strict_on:
         pool = _try(eff, False)
         if pool:
-            relaxed.append("辣度/清淡限制")
+            relaxed.extend(_strict_relax_labels(parsed))
             return pool, eff, relaxed
 
     # 3) 放宽预算
@@ -403,7 +490,7 @@ def build_pool(dishes: list[dict], profile: dict, parsed: dict):
         if strict_on:
             pool = rules.filter_dishes(dishes, eff_b)
             if pool:
-                relaxed.extend(["预算", "辣度/清淡限制"])
+                relaxed.extend(["预算"] + _strict_relax_labels(parsed))
                 return pool, eff_b, relaxed
 
     # 4) 放宽菜系
@@ -415,7 +502,7 @@ def build_pool(dishes: list[dict], profile: dict, parsed: dict):
         if pool:
             relaxed.append("菜系")
             if strict_on:
-                relaxed.append("辣度/清淡限制")
+                relaxed.extend(_strict_relax_labels(parsed))
             return pool, eff_c, relaxed
 
     # 5) 兜底：回到长期画像（保留硬忌口），只去掉预算，避免空推荐
@@ -426,7 +513,7 @@ def build_pool(dishes: list[dict], profile: dict, parsed: dict):
     if pool:
         relaxed.extend(["本轮临时条件", "预算"])
         if strict_on:
-            relaxed.append("辣度/清淡限制")
+            relaxed.extend(_strict_relax_labels(parsed))
         return pool, eff_base, relaxed
     return [], eff, relaxed
 
@@ -456,6 +543,8 @@ def describe_applied(parsed: dict) -> list[str]:
         labels.append("不辣（辣度 0）")
     elif parsed.get("max_spicy") == 2:
         labels.append("微辣")
+    if parsed.get("type"):
+        labels.append(f"想吃{parsed['type']}类")
     if parsed.get("goals"):
         labels.append("目标：" + "、".join(parsed["goals"]))
     if parsed.get("meal_period"):

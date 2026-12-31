@@ -211,6 +211,9 @@
   .chat-badge { font-size: 10px; color: var(--accent2); background: var(--accent-soft); display: inline-block; padding: 1px 7px; border-radius: 999px; margin-bottom: 4px; }
   .chat-cards { align-self: stretch; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .chat-cards .explore-card { grid-column: 1 / -1; }
+  .chat-time-note { margin-top: 8px; font-size: 11px; color: var(--muted); line-height: 1.5; }
+  .rec-time-note { font-size: 11px; color: var(--muted); margin: 0 2px 8px; line-height: 1.5; }
+  .rec-time-note[hidden] { display: none !important; }
   .chat-input-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
   .chat-input-row input[type="text"] { flex: 1 1 auto; width: auto; min-width: 0; }
   .icon-btn { border: 1px solid var(--line); background: var(--card2); color: #6b4b2c; border-radius: 12px; width: 42px; height: 42px; font-size: 18px; cursor: pointer; flex: 0 0 42px; line-height: 1; }
@@ -374,6 +377,7 @@
           <span class="badge" id="recBadge"></span>
           <button class="btn ghost small" id="recToggle" type="button" style="margin-left:auto">收起推荐 ▲</button>
         </div>
+        <div class="rec-time-note" id="recTimeNote" hidden></div>
         <div id="recBody" class="rec-body">
           <div id="recGrid" class="rec-grid"></div>
           <div id="exploreWrap" class="explore-wrap"></div>
@@ -490,9 +494,9 @@
               </select>
             </label>
           </div>
-          <label class="field"><span>本餐时段</span>
+          <label class="field"><span>本餐时段（可不选）</span>
             <select id="profileMealPeriod">
-              <option value="">-- 本餐时段（可不选）--</option>
+              <option value="">-- 不选则按本机时间自动判断 --</option>
               <option value="早餐">早餐</option>
               <option value="午餐">午餐</option>
               <option value="晚餐">晚餐</option>
@@ -500,7 +504,7 @@
               <option value="夜宵">夜宵</option>
             </select>
           </label>
-          <div class="field"><span>口味（可多选）</span>
+          <div class="field"><span>口味（可多选，软偏好低权重）</span>
             <div class="chips">
               <label><input type="checkbox" class="tasteBox" value="辣" />辣</label>
               <label><input type="checkbox" class="tasteBox" value="清淡" />清淡</label>
@@ -521,7 +525,7 @@
           <button class="btn primary" id="profileSave" type="button">💾 保存偏好</button>
           <span class="hint settings-msg" id="profileMsg" style="margin-top:0"></span>
         </div>
-        <div class="hint">修改后会即时生效并自动同步；点「保存偏好」可手动确认保存到后端（离线保存到本地），成功后会有提示。对话页顶部会醒目展示你的忌口。</div>
+        <div class="hint">修改后会即时生效并自动同步；点「保存偏好」可手动确认保存到后端（离线保存到本地），成功后会有提示。对话页顶部会醒目展示你的忌口。口味和本餐时段属于低权重软偏好（保留，但优先级低于忌口、菜系、健康目标和预算）；本餐时段不选时按本机时间自动推断，每次推荐下方会注明所用时间。</div>
       </div>
     </section>
 
@@ -1340,22 +1344,65 @@ const store = {
   }
 };
 
+// ===== V4.5 本机时间 → 本餐时段（不联网校时；口径与后端 intent.meal_period_for_clock 一致） =====
+function localClockInfo(now) {
+  const d = now instanceof Date ? now : new Date();
+  const h = d.getHours();
+  const m = d.getMinutes();
+  const mins = h * 60 + m;
+  let meal = "夜宵";
+  if (mins >= 5 * 60 && mins < 10 * 60) meal = "早餐";
+  else if (mins >= 10 * 60 && mins < 14 * 60 + 30) meal = "午餐";
+  else if (mins >= 14 * 60 + 30 && mins < 17 * 60) meal = "下午茶";
+  else if (mins >= 17 * 60 && mins < 21 * 60) meal = "晚餐";
+  return {
+    time: String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0"),
+    meal_period: meal
+  };
+}
+
+function localClockForProfile(profile) {
+  const c = localClockInfo();
+  return {
+    time: c.time,
+    meal_period: c.meal_period,
+    source: "browser",
+    auto_applied: !(profile && profile.meal_period)
+  };
+}
+
+function formatClockNote(clock) {
+  if (!clock || !clock.time) return "";
+  let text = "🕒 根据本机时间 " + clock.time + " 推荐";
+  if (clock.auto_applied && clock.meal_period) {
+    text += "（自动按「" + clock.meal_period + "」时段匹配）";
+  }
+  return text;
+}
+
 // 推荐：先走后端 /api/recommend，失败/超时/结构不对 → 回退本地规则引擎 recommend()
 async function recommendSmart(profile, dishes, opts = {}) {
+  const clock = localClockForProfile(profile);
+  const effProfile = Object.assign({}, profile);
+  if (clock.auto_applied) effProfile.meal_period = clock.meal_period;
+  const reqOpts = Object.assign({}, opts, { localClock: clock.time });
   try {
     const res = await ApiStore._request("/api/recommend", {
       method: "POST",
-      body: JSON.stringify({ profile, opts })
+      body: JSON.stringify({ profile: effProfile, opts: reqOpts })
     });
     if (!res || typeof res !== "object" || !("dish" in res) || !("strategy" in res)) {
       throw new Error("后端返回结构不符合契约");
     }
     apiOnline = true;
+    res.clock = clock;
     return res;
   } catch (e) {
     if (isTransportError(e)) apiOnline = false;
     console.warn("后端推荐不可用，回退本地规则引擎：", e && e.message);
-    return recommend(profile, dishes, opts);
+    const res = await recommend(effProfile, dishes, reqOpts);
+    if (res && typeof res === "object") res.clock = clock;
+    return res;
   }
 }
 
@@ -1380,6 +1427,11 @@ function mergeAvoid(profile) {
     soft: [...(profile.avoidSoft || [])]    // 软忌口先留着，等下打分要用
   };
 }
+
+// V4.5：口味/本餐时段是低权重软偏好；忌口仍是硬过滤（见 filterDishes）。
+const TASTE_BONUS = 5;
+const MEAL_PERIOD_BONUS = 5;
+const SOFT_TASTE_TAGS = ["甜", "酸甜", "鲜"];
 
 function scoreDish(dish, profile, avoid) {
   // 1. 初始化基础数据
@@ -1419,23 +1471,36 @@ function scoreDish(dish, profile, avoid) {
       hits.push("适合你现在" + profile.mood + "的状态");
     }
 
-    // 规则四：口味匹配（+15分，权重稍低，因为口味比较主观）
+    // 规则四：口味匹配（软偏好，低权重，因为口味比较主观）
     // 注意：profile.taste 可能是空数组，必须判空，否则 .includes 会报错
     if (profile.taste && profile.taste.length > 0) {
       // 1. 喜欢“辣”，且辣度 >= 3
       if (profile.taste.includes("辣") && dish.spicy != null && dish.spicy >= 3) {
-        score += 15;
+        score += TASTE_BONUS;
         hits.push("辣度符合你的口味");
       }
       // 2. 喜欢“清淡”，且辣度 <= 1
       else if (profile.taste.includes("清淡") && dish.spicy != null && dish.spicy <= 1) {
-        score += 15;
+        score += TASTE_BONUS;
         hits.push("清淡口味，符合你的偏好");
       }
       // 3. 喜欢“重口”，且 heaviness 是 heavy
       if (profile.taste.includes("重口") && dish.heaviness === "heavy") {
-        score += 15;
+        score += TASTE_BONUS;
         hits.push("重口菜肴，正合你意");
+      }
+      // 4. 甜 / 酸甜 / 鲜：按菜品标签加分
+      if (profile.taste.includes("甜") && dTags.includes("甜")) {
+        score += TASTE_BONUS;
+        hits.push("甜口，符合你的偏好");
+      }
+      if (profile.taste.includes("酸甜") && dTags.includes("酸甜")) {
+        score += TASTE_BONUS;
+        hits.push("酸甜口，正合你意");
+      }
+      if (profile.taste.includes("鲜") && dTags.includes("鲜")) {
+        score += TASTE_BONUS;
+        hits.push("鲜味，符合你的偏好");
       }
     }
 
@@ -1465,9 +1530,9 @@ function scoreDish(dish, profile, avoid) {
     hits.push("价格实惠");
   }
 
-  // 规则九：用餐时段匹配（决策 7，与后端 rules.py 同口径）：本餐时段命中菜的 meal 标签 → +15
+  // 规则九：用餐时段匹配（软偏好低权重，与后端 rules.py 同口径）
   if (!incomplete && profile.meal_period && dish.meal_tags && dish.meal_tags.indexOf(profile.meal_period) >= 0) {
-    score += 15;
+    score += MEAL_PERIOD_BONUS;
     hits.push("这个时段吃正合适");
   }
 
@@ -1528,17 +1593,20 @@ function profileMaxScore(profile) {
   const goals = profile.goals || [];
   const mood = profile.mood ? 15 : 0;
   const budget = profile.budget != null ? 15 : 0;
-  const meal = profile.meal_period ? 15 : 0;
+  const meal = profile.meal_period ? MEAL_PERIOD_BONUS : 0;
   const taste = profile.taste || [];
-  const lightTaste = (taste.indexOf("辣") >= 0 || taste.indexOf("清淡") >= 0) ? 15 : 0;
-  const heavyTaste = taste.indexOf("重口") >= 0 ? 15 : 0;
+  const lightTaste = (taste.indexOf("辣") >= 0 || taste.indexOf("清淡") >= 0) ? TASTE_BONUS : 0;
+  const heavyTaste = taste.indexOf("重口") >= 0 ? TASTE_BONUS : 0;
+  const extraTaste = SOFT_TASTE_TAGS.reduce(function (sum, t) {
+    return sum + (taste.indexOf(t) >= 0 ? TASTE_BONUS : 0);
+  }, 0);
   let goalNonheavy = 0;
   if (goals.indexOf("减脂") >= 0) goalNonheavy += 25;
   else if (goals.indexOf("增肌") >= 0) goalNonheavy += 20;
   if (goals.indexOf("均衡") >= 0) goalNonheavy += 10;
   if (goals.indexOf("控糖") >= 0) goalNonheavy += 15;
-  const nonheavy = cuisine + mood + budget + meal + goalNonheavy + lightTaste;
-  const heavy = cuisine + mood + budget + meal + lightTaste + heavyTaste;
+  const nonheavy = cuisine + mood + budget + meal + goalNonheavy + lightTaste + extraTaste;
+  const heavy = cuisine + mood + budget + meal + lightTaste + heavyTaste + extraTaste;
   return Math.max(nonheavy, heavy);
 }
 
@@ -1890,6 +1958,8 @@ function setRecCollapsed(v) {
 function hideRecommendation() {
   const section = document.getElementById("recSection");
   if (section && section.hidden !== undefined) section.hidden = true;
+  const note = document.getElementById("recTimeNote");
+  if (note && note.hidden !== undefined) note.hidden = true;
   setRecCollapsed(false);
 }
 
@@ -1898,6 +1968,7 @@ function showRecommendation(r) {
   const grid = document.getElementById("recGrid");
   const exploreWrap = document.getElementById("exploreWrap");
   const badge = document.getElementById("recBadge");
+  const timeNote = document.getElementById("recTimeNote");
   if (!section || !grid || !exploreWrap) return;
 
   let top = (r && Array.isArray(r.top)) ? r.top : [];
@@ -1911,6 +1982,11 @@ function showRecommendation(r) {
   grid.innerHTML = top.map(function (e, i) { return recCardHtml(e, i, false); }).join("");
   exploreWrap.innerHTML = explore ? recCardHtml(explore, 0, true) : "";
   if (badge) badge.textContent = apiOnline ? "后端规则引擎" : "本地规则引擎（降级）";
+  if (timeNote) {
+    const clock = (r && r.clock) || localClockForProfile(state.profile);
+    timeNote.textContent = formatClockNote(clock);
+    timeNote.hidden = !timeNote.textContent;
+  }
   section.hidden = false;
   setRecCollapsed(false);
 }
@@ -2776,7 +2852,7 @@ function appendChat(role, text, badgeText) {
   return div;
 }
 
-function appendChatCards(top, explore) {
+function appendChatCards(top, explore, clock) {
   const log = document.getElementById("chatLog");
   if (!log || typeof document.createElement !== "function") return;
   const box = document.createElement("div");
@@ -2827,6 +2903,13 @@ function appendChatCards(top, explore) {
   });
   box.appendChild(bar);
   box.appendChild(wrap);
+  const clockText = formatClockNote(clock);
+  if (clockText) {
+    const timeNote = document.createElement("div");
+    timeNote.className = "chat-time-note";
+    timeNote.textContent = clockText;
+    box.appendChild(timeNote);
+  }
   log.appendChild(box);
   log.scrollTop = log.scrollHeight;
 }
@@ -2848,8 +2931,9 @@ async function sendChat(presetText) {
   const pending = appendChat("ai", "正在为你挑菜…");
   let r = null;
   let degraded = false;
+  const clientClock = localClockInfo();
   try {
-    const opts = { history: state.history, recentShown: recentBefore, conversation: priorTurns };
+    const opts = { history: state.history, recentShown: recentBefore, conversation: priorTurns, localClock: clientClock.time };
     if (lastRecContext) opts.lastRecommendation = lastRecContext;
     r = await ApiStore._request("/api/chat/recommend", {
       method: "POST",
@@ -2862,9 +2946,13 @@ async function sendChat(presetText) {
     degraded = true;
     if (isTransportError(e)) apiOnline = false;
     try {
-      r = await recommend(state.profile, state.dishes, { history: state.history, recentShown: recentBefore });
+      const effProfile = Object.assign({}, state.profile);
+      const autoApplied = !effProfile.meal_period;
+      if (autoApplied) effProfile.meal_period = clientClock.meal_period;
+      r = await recommend(effProfile, state.dishes, { history: state.history, recentShown: recentBefore, localClock: clientClock.time });
       r.reply = "对话服务暂时不可用，已降级为本地规则推荐：" + (r.reason || "");
       r.source = r.source === "none" ? "none" : "rule";
+      r.clock = { time: clientClock.time, meal_period: clientClock.meal_period, source: "browser", auto_applied: autoApplied };
     } catch (e2) {
       r = { dish: null, top: [], explore: null, source: "none", reply: "推荐失败了：" + (e2 && e2.message ? e2.message : e2) };
     }
@@ -2902,7 +2990,13 @@ async function sendChat(presetText) {
   if (degraded && replyText.indexOf("已降级") < 0) replyText = "对话服务暂时不可用，已降级为本地规则推荐：" + replyText;
   appendChat("ai", replyText, badge);
   setLastRecContext(r);
-  appendChatCards(top, explore);
+  const recClock = r.clock || {
+    time: clientClock.time,
+    meal_period: clientClock.meal_period,
+    source: "browser",
+    auto_applied: !state.profile.meal_period && !(r.intent && r.intent.constraints && r.intent.constraints.meal_period)
+  };
+  appendChatCards(top, explore, recClock);
   const insufficient = recommendationInsufficientInfo(r, recentBefore, r.debug && r.debug.pool_size);
   rememberShown(recommendationNames(r));
   if (insufficient.insufficient) appendChat("ai", insufficientHint(insufficient));
