@@ -309,7 +309,7 @@ def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int
     reply = data.get("reply")
     reply = reply.strip() if isinstance(reply, str) else ""
     if not reply:
-        reply = "已经按你现在的口味和预算挑好了，先看看有没有想吃的；如果不太合胃口，换一批，我再帮你重新挑。"
+        reply = "已经按你现在的口味和预算挑好了，先看看有没有想吃的；不太合胃口可以换一批，或者告诉我偏好的方向，我再调整。"
     reply = reply[:300]
 
     first = top_entries[0]
@@ -374,7 +374,7 @@ def _resolve_intent(message: str, opts: dict, runtime: dict) -> tuple[dict, bool
 def _rule_explain(last: dict, dish_detail: dict | None) -> str:
     name = last.get("dish_name")
     if not name:
-        return "我还没有上一轮推荐可以解释。先告诉我口味、预算或想吃什么，我帮你挑一轮，再慢慢跟你说是为什么。"
+        return "我还没有上一轮推荐可以解释。先说说口味、预算或想吃什么，我挑一轮，再具体说为什么。"
     parts = [f"上一轮主推「{name}」"]
     if last.get("reason"):
         parts.append("推荐理由：" + str(last["reason"]))

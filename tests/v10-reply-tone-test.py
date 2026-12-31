@@ -1,8 +1,8 @@
 """v10 回复语气与长度测试（不依赖数据库/服务）：提示词口径 + 解析截断上限。
 
 覆盖：
-1. SYSTEM_CHAT：暖心/日常/有分寸（不冒充真人、不编造经历、不过度亲昵），回复长度放宽到 2~5 句 / 70~180 字
-2. SYSTEM_EXPLAIN：解释追问同样自然有温度、2~4 句 / 70~180 字，不编造未给出的菜品信息
+1. SYSTEM_CHAT：温和平实/有温度/有分寸（不冒充真人、不编造经历、不过度亲昵、不刻意接地气），且明确去模板化、不偏不倚；回复长度 3~6 句 / 90~220 字
+2. SYSTEM_EXPLAIN：解释追问同样自然有温度、去模板化、不偏不倚，2~5 句 / 80~220 字，不编造未给出的菜品信息
 3. _parse_llm_result：180 字以上的长 reply 不被旧 160 字上限截断；超过 300 字才截断
 4. 模型漏给 reply / 空菜单回退文案也保持自然、不再只有一句冷冰冰的话
 
@@ -37,18 +37,27 @@ def main() -> int:
     sys_explain = prompts.SYSTEM_EXPLAIN
 
     check(
-        "SYSTEM_CHAT：自然日常、有温度，同时保持 AI 助手分寸（不冒充真人/不编造经历/不过度亲昵）",
+        "SYSTEM_CHAT：温和平实有温度，保持 AI 助手分寸（不冒充真人/不编造经历/不过度亲昵/不刻意接地气）",
         ("有温度" in sys_chat or "暖心" in sys_chat)
-        and "日常" in sys_chat
+        and "不过分热络" in sys_chat
         and "不冒充真人" in sys_chat
         and "不编造自己的经历" in sys_chat
         and "过度亲昵" in sys_chat
-        and "客服模板" in sys_chat,
+        and "客服套话" in sys_chat
+        and "不刻意装得“接地气”" in sys_chat,
         f"len={len(sys_chat)}",
     )
     check(
-        "SYSTEM_CHAT：理由 20~45 字、reply 2~5 句约 70~180 字，去掉旧的不超过 30/50 字限制",
-        "20~45 字" in sys_chat and "2~5 句" in sys_chat and "70~180 字" in sys_chat
+        "SYSTEM_CHAT：明确去模板化、结构自由、不偏不倚",
+        "不要套模板" in sys_chat and "三段式" in sys_chat and "结构随对话内容自由变化" in sys_chat
+        and "不偏不倚" in sys_chat and "不替用户做决定" in sys_chat
+        and "不把某道菜夸成唯一答案" in sys_chat,
+        f"len={len(sys_chat)}",
+    )
+    check(
+        "SYSTEM_CHAT：理由 20~45 字、reply 3~6 句约 90~220 字（上限 300），去掉旧的短限制",
+        "20~45 字" in sys_chat and "3~6 句" in sys_chat and "90~220 字" in sys_chat
+        and "不超过 300 字" in sys_chat
         and "不超过 30 字" not in sys_chat and "不超过 50 字" not in sys_chat,
         f"len={len(sys_chat)}",
     )
@@ -58,9 +67,11 @@ def main() -> int:
         and "explore" in sys_chat and "合法 JSON" in sys_chat,
     )
     check(
-        "SYSTEM_EXPLAIN：2~4 句约 70~180 字、自然有温度，不编造未给出信息",
-        "70~180 字" in sys_explain and "2~4 句" in sys_explain and "有温度" in sys_explain
-        and "不要编造没给出的菜品信息" in sys_explain and "不超过 120 字" not in sys_explain,
+        "SYSTEM_EXPLAIN：2~5 句约 80~220 字、自然有温度、去模板化且不偏不倚，不编造未给出信息",
+        "70~180 字" not in sys_explain and "80~220 字" in sys_explain and "2~5 句" in sys_explain
+        and "有温度" in sys_explain and "不要编造没给出的菜品信息" in sys_explain
+        and "不用固定结构" in sys_explain and "不偏不倚" in sys_explain and "不替用户做决定" in sys_explain
+        and "不超过 120 字" not in sys_explain,
         f"len={len(sys_explain)}",
     )
 
