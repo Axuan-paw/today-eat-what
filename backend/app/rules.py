@@ -170,7 +170,8 @@ def profile_max_score(profile: dict) -> int:
     """
     cuisine = 20 if profile.get("cuisine") and profile.get("cuisine") != "不限" else 0
     goals = set(profile.get("goals") or [])
-    mood = 15 if profile.get("mood") else 0
+    # 没有任何菜会挂「其他」心情标签；「其他」在画像里等价未选，不计入理论满分
+    mood = 15 if profile.get("mood") and profile.get("mood") != "其他" else 0
     budget = 15 if profile.get("budget") is not None else 0
     meal = MEAL_PERIOD_BONUS if profile.get("meal_period") else 0
     taste = set(profile.get("taste") or [])

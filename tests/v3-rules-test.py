@@ -169,6 +169,20 @@ def main() -> int:
         f"base={rules.profile_max_score(base_prof)} prof100={rules.profile_max_score(prof100)} prof105={rules.profile_max_score(prof105)}",
     )
 
+    # 9.1) mood=其他 没有菜品能命中，等价未选，不计入理论满分，避免把整池打到 fallback
+    prof_other = {**base_prof, "mood": "其他"}
+    prof_blank = {**base_prof, "mood": ""}
+    q_other = rules.qualified_scored([
+        {"dish": {"name": "均衡菜", "tags_complete": 1, "tags": [], "meal_tags": [], "suitableMood": []}, "score": 10, "rejected": False},
+    ], prof_other)
+    check(
+        "心情「其他」不计理论满分：与未选同分，10/10 进优秀档而非 fallback",
+        rules.profile_max_score(prof_other) == 10
+        and rules.profile_max_score(prof_other) == rules.profile_max_score(prof_blank)
+        and len(q_other) == 1 and q_other[0]["tier"] == "excellent",
+        f"other={rules.profile_max_score(prof_other)} blank={rules.profile_max_score(prof_blank)} q={[(x['dish']['name'], x['tier']) for x in q_other]}",
+    )
+
     # 10) 百分比分档边界（以满分 100 计）
     grades = [rules.grade_of_score(x, 100) for x in (85, 84, 75, 74, 60, 59)]
     check(

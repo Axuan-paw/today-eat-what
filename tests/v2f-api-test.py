@@ -246,15 +246,21 @@ def main() -> int:
         st, r6, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "cuisine": "川湘", "taste": ["辣", "重口"], "goals": ["减脂"], "budget": 25, "mood": "低落", "meal_period": "午餐"}, "opts": {"exploreRate": 0}})
         # 分级后：该画像理论满分 85（川湘20+减脂25+心情15+预算15+时段5+辣5；重口与减脂互斥），
         # 优秀线 >=85% = 72.25；V4.5 软偏好降权后库里可能没有同时命中全部主条件的优秀菜，
-        # 此时 top[0] 取最高档（至少标准档 >=75%×85）
-        check("画像+时段组合：top[0] 至少标准档（≥75%×85）且带川湘/午餐标签与对应 hits",
-              st == 200 and r6.get("dish") and r6["debug"]["score"] * 100 >= 75 * 85
+        # 此时 top[0] 取最高档（至少标准档 >=75%×85）。
+        # 注意：同分档内 random.shuffle 排序——65 分档可能同时有「不带午餐的 65 分菜」和
+        # 「带午餐的 60+5 分菜」，因此不能要求随机抽到的 top[0] 必带午餐标签；改为校验
+        # 午餐标签与时段 hit 的因果一致性（时段加成本身由上面的 r4/r5 单独锁定）。
+        d6 = r6.get("dish") or {}
+        hits6 = (r6.get("debug") or {}).get("hits") or []
+        meal_match6 = "午餐" in (d6.get("meal_tags") or [])
+        meal_hit6 = any("这个时段吃正合适" in h for h in hits6)
+        check("画像+时段组合：top[0] 至少标准档（≥75%×85）且带川湘标签与对应 hits（时段分与午餐标签一致）",
+              st == 200 and bool(d6) and r6["debug"]["score"] * 100 >= 75 * 85
               and r6["debug"].get("tier") in ("excellent", "standard")
-              and r6["dish"].get("cuisine") == "川湘"
-              and "午餐" in (r6["dish"].get("meal_tags") or [])
-              and any("符合你偏好的川湘口味" in h for h in r6["debug"]["hits"])
-              and any("这个时段吃正合适" in h for h in r6["debug"]["hits"]),
-              f"dish={r6.get('dish', {}).get('name')} score={r6.get('debug', {}).get('score')} tier={r6.get('debug', {}).get('tier')} hits={r6.get('debug', {}).get('hits')}")
+              and d6.get("cuisine") == "川湘"
+              and any("符合你偏好的川湘口味" in h for h in hits6)
+              and meal_hit6 == meal_match6,
+              f"dish={d6.get('name')} score={(r6.get('debug') or {}).get('score')} tier={(r6.get('debug') or {}).get('tier')} meal_tags={d6.get('meal_tags')} hits={hits6}")
 
         st, r7, _ = call("POST", "/api/recommend", {"profile": {**base_profile, "budget": 1}, "opts": {"exploreRate": 0}})
         check("预算 1 元仍能推荐（预算放宽机制）", st == 200 and r7.get("dish") is not None, str(r7.get("dish", {}).get("name") if r7.get("dish") else None))

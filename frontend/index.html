@@ -820,23 +820,23 @@
           <label class="field"><span>模型名</span>
             <input type="text" id="setModel" placeholder="qwen2.5:7b-instruct" autocomplete="off" />
           </label>
-          <label class="field"><span>视觉 Provider（可选，留空复用文本 Provider）</span>
+          <label class="field"><span>视觉 Provider（云端 API；留空复用文本 Provider）</span>
             <select id="setVisionProvider">
               <option value="">复用文本 Provider</option>
-              <option value="deepseek">DeepSeek</option>
-              <option value="kimi">Kimi（Moonshot）</option>
-              <option value="openai">OpenAI</option>
-              <option value="ollama">本地 Ollama</option>
-              <option value="custom">自定义（手填）</option>
+              <option value="openai">OpenAI（支持图片）</option>
+              <option value="kimi">Kimi（需选支持图片的模型）</option>
+              <option value="deepseek">DeepSeek（通用文本模型不支持图片）</option>
+              <option value="ollama">本地 Ollama（不支持识图）</option>
+              <option value="custom">自定义云端（手填）</option>
             </select>
           </label>
-          <label class="field"><span>视觉模型名（可选，图片识别用）</span>
-            <input type="text" id="setVisionModel" placeholder="如：qwen2.5vl:3b / 留空复用文本模型" autocomplete="off" />
+          <label class="field"><span>视觉模型名（云端，图片识别用）</span>
+            <input type="text" id="setVisionModel" placeholder="如：gpt-4o-mini（留空复用文本模型）" autocomplete="off" />
           </label>
-          <label class="field"><span>视觉 Base URL（可选，留空复用文本接口）</span>
+          <label class="field"><span>视觉 Base URL（云端，留空复用文本接口）</span>
             <input type="text" id="setVisionBaseUrl" placeholder="留空复用上方 Base URL" autocomplete="off" />
           </label>
-          <label class="field"><span>视觉 API Key（可选，登录存账号隐私信息 / 匿名临时保存，不回显）</span>
+          <label class="field"><span>视觉 API Key（云端；独立视觉 Provider 需单独填）</span>
             <input type="password" id="setVisionApiKey" placeholder="留空复用文本 API Key" autocomplete="new-password" />
           </label>
           <div class="row-actions">
@@ -845,7 +845,7 @@
           </div>
           <div class="hint settings-msg" id="settingsMsg"></div>
         </div>
-        <div class="hint">未接入 API Key 时默认使用本地 Ollama（无需 Key）；本地模型未启动或连接失败时，会自动回退规则引擎并提示你接入 Key。登录后：模型配置与 API Key 保存到你的账号隐私信息（数据库私有表，仅后端使用，接口只显示「已设置 / 未设置」）。匿名时：只临时保存在服务器内存 30 分钟（不写 backend/.env、不写数据库），到期自动清理；可在上方卡片选择立即清理、延长 30 分钟或登录保存到账户。切换 Provider 会自动填入预设地址和模型名，可手改覆盖。</div>
+        <div class="hint">未接入 API Key 时默认使用本地 Ollama（无需 Key）；本地模型未启动或连接失败时，会自动回退规则引擎并提示你接入 Key。登录后：模型配置与 API Key 保存到你的账号隐私信息（数据库私有表，仅后端使用，接口只显示「已设置 / 未设置」）。<b>外卖识图</b>只支持云端 OpenAI 兼容视觉 API：DeepSeek/Kimi 的通用文本模型不支持图片，请把「视觉 Provider」设为支持图片的云端服务（如 OpenAI）并填写视觉模型/视觉 Key；也可复用本身支持图片的文本模型。未配置视觉模型/Key 时识图会如实提示，不编造结果；本地 Ollama 只用于文本推荐，不启用本地视觉。匿名时：只临时保存在服务器内存 30 分钟（不写 backend/.env、不写数据库），到期自动清理；可在上方卡片选择立即清理、延长 30 分钟或登录保存到账户。切换 Provider 会自动填入预设地址和模型名，可手改覆盖。</div>
       </div>
       <div class="card" id="usageCard">
         <div class="card-title">近 7 天模型调用用量
@@ -1591,7 +1591,8 @@ function profileMaxScore(profile) {
   profile = profile || {};
   const cuisine = profile.cuisine && profile.cuisine !== "不限" ? 20 : 0;
   const goals = profile.goals || [];
-  const mood = profile.mood ? 15 : 0;
+  // 「其他」没有对应菜品心情标签，等价未选，不计入理论满分（与后端 rules.profile_max_score 同口径）
+  const mood = profile.mood && profile.mood !== "其他" ? 15 : 0;
   const budget = profile.budget != null ? 15 : 0;
   const meal = profile.meal_period ? MEAL_PERIOD_BONUS : 0;
   const taste = profile.taste || [];
@@ -3060,7 +3061,11 @@ function renderVisionItems() {
   const actions = document.getElementById("visionActions");
   if (!list || !actions) return;
   list.innerHTML = visionItems.map(function (it, i) {
-    const note = it.note ? '<span class="v-note" title="' + esc(it.note) + '">' + esc(it.note) + '</span>' : "";
+    const bits = [];
+    if (it.price !== null && it.price !== undefined && it.price !== "") bits.push("¥" + it.price);
+    if (it.note) bits.push(it.note);
+    const noteText = bits.join(" · ");
+    const note = noteText ? '<span class="v-note" title="' + esc(noteText) + '">' + esc(noteText) + '</span>' : "";
     return '<div class="vision-item">'
       + '<input type="text" data-vidx="' + i + '" value="' + esc(it.name || "") + '" placeholder="菜名" maxlength="30" />'
       + note
@@ -3116,7 +3121,8 @@ async function onVisionFileChange(e) {
     }).filter(function (it) { return it.name; });
     renderVisionItems();
     if (!visionItems.length) {
-      visionSetMsg((r && r.note) || "没识别出菜名，你可以直接在输入框里输入想吃的菜。", false);
+      const msg = (r && r.note) || "没识别出菜名，你可以直接在输入框里输入想吃的菜。";
+      visionSetMsg(msg, /暂不可用|不支持看图|只支持文字|配置视觉/.test(msg));
     } else {
       const scene = r && r.scene ? "场景：" + r.scene + " · " : "";
       visionSetMsg(scene + "识别到 " + visionItems.length + " 道，可修改或删除后再确认。", false);
@@ -3341,7 +3347,7 @@ function applyLLMSettings(s, clearMsgs) {
   const vKeyEl = document.getElementById("setVisionApiKey");
   if (vKeyEl) {
     vKeyEl.value = "";
-    vKeyEl.placeholder = s.vision_api_key_set ? "已设置（留空表示不修改）" : "未设置（留空复用文本 Key）";
+    vKeyEl.placeholder = s.vision_api_key_set ? "已设置（留空表示不修改）" : "未设置（独立视觉 Provider 需单独填写 Key）";
   }
   if (clearMsgs) setSettingsMsg("");
 }
@@ -3554,7 +3560,7 @@ if (visionProviderEl) visionProviderEl.addEventListener("change", function (e) {
   }
   if (e.target.value === "ollama") {
     const modelEl = document.getElementById("setVisionModel");
-    if (modelEl) modelEl.placeholder = "本地视觉模型，如 qwen2.5vl:3b";
+    if (modelEl) modelEl.placeholder = "本地 Ollama 不支持识图，请改选云端视觉服务";
   }
 });
 document.getElementById("recommendBtn2").addEventListener("click", onRecommend);

@@ -72,8 +72,14 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     failures: list[str] = []
 
+    # Windows/受限环境下系统 TEMP 不可写时，tempfile 会在仓库根反复探测并留下 8 位随机名 "blat" 文件；
+    # 显式指定仓库内已 gitignore 的 .tmpcheck 作为临时目录，避免污染工作区。
+    tmp_root = ROOT / ".tmpcheck"
+    tmp_root.mkdir(exist_ok=True)
+    tempfile.tempdir = str(tmp_root)
+
     # ---------- 1. 与前端逐项对比 ----------
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
         cases_file = Path(td) / "cases.json"
         cases_file.write_text(
             json.dumps({"profiles": PROFILES, "dishes": DISHES}, ensure_ascii=False),

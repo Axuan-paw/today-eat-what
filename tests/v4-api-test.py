@@ -399,17 +399,17 @@ def main() -> int:
                 "provider": "deepseek",
                 "base_url": "https://api.deepseek.com/v1",
                 "model": "deepseek-chat",
-                "vision_provider": "ollama",
-                "vision_model": "qwen2.5vl:3b",
-                "vision_base_url": "http://127.0.0.1:11434/v1",
+                "vision_provider": "openai",
+                "vision_model": "gpt-4o-mini",
+                "vision_base_url": "https://api.openai.com/v1",
             },
             token=token,
         )
         check(
-            "设置页保存 vision_provider=ollama + 视觉模型/地址，GET 脱敏返回",
-            st_v == 200 and isinstance(vs, dict) and vs.get("vision_provider") == "ollama"
-            and vs.get("vision_model") == "qwen2.5vl:3b"
-            and vs.get("vision_base_url") == "http://127.0.0.1:11434/v1"
+            "设置页保存 vision_provider=openai（云端视觉）+ 视觉模型/地址，GET 脱敏返回",
+            st_v == 200 and isinstance(vs, dict) and vs.get("vision_provider") == "openai"
+            and vs.get("vision_model") == "gpt-4o-mini"
+            and vs.get("vision_base_url") == "https://api.openai.com/v1"
             and "api_key" not in vs and "vision_api_key" not in vs,
             f"status={st_v} keys={sorted(vs.keys()) if isinstance(vs, dict) else '?'}",
         )
