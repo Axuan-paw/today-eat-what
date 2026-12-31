@@ -201,8 +201,11 @@ def main() -> int:
 
         # ---------- 1. 匿名临时 Key：只进内存、不写 .env、不写库、不回显、分桶隔离 ----------
         st, body = call("GET", "/api/settings/llm", anon="anon-v5-default-" + run_id)
-        check("匿名未保存 Key：GET 回落部署默认（scope=default）且不回显 Key",
-              st == 200 and body.get("scope") == "default" and "api_key" not in body and isinstance(body.get("api_key_set"), bool))
+        check("匿名未保存 Key：GET 默认本地（scope=default / provider=ollama / 部署无 Key）且不回显 Key",
+              st == 200 and body.get("scope") == "default" and body.get("provider") == "ollama"
+              and body.get("api_key_set") is False and body.get("deployment_provider") == "ollama"
+              and body.get("deployment_key_set") is False and "api_key" not in body,
+              f"provider={body.get('provider')} dep_key={body.get('deployment_key_set')}")
 
         anon_x = "anon-v5-x-" + run_id
         anon_y = "anon-v5-y-" + run_id
@@ -347,8 +350,9 @@ def main() -> int:
 
         # 无配置登录用户 C：GET 默认空 Key；运行时不得回落 .env 的部署 Key
         st, gc = call("GET", "/api/settings/llm", token=tok_c)
-        check("无配置登录用户 C：GET scope=user、api_key_set=false、默认 deepseek 预设",
-              gc.get("scope") == "user" and gc.get("api_key_set") is False and gc.get("provider") == "deepseek",
+        check("无配置登录用户 C：GET scope=user、api_key_set=false、默认本地 ollama 预设",
+              gc.get("scope") == "user" and gc.get("api_key_set") is False and gc.get("provider") == "ollama"
+              and gc.get("base_url") == "http://127.0.0.1:11434/v1",
               f"scope={gc.get('scope')} provider={gc.get('provider')}")
         saved_env = {}
         for k in ("LLM_PROVIDER", "LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "LLM_MOCK_MODE",
@@ -361,8 +365,8 @@ def main() -> int:
         finally:
             app_auth.current_user_id.reset(ctx_tok)
             os.environ.update(saved_env)
-        check("登录用户隔离：无私有配置时运行时 api_key 为空，不回落到 .env 部署 Key",
-              rt_c.get("scope") == "user" and rt_c.get("api_key") == "" and rt_c.get("provider") == "deepseek",
+        check("登录用户隔离：无私有配置时默认本地 ollama、运行时 api_key 为空，不回落到 .env 部署 Key",
+              rt_c.get("scope") == "user" and rt_c.get("api_key") == "" and rt_c.get("provider") == "ollama",
               f"scope={rt_c.get('scope')} provider={rt_c.get('provider')} key_empty={rt_c.get('api_key') == ''}")
 
         # ---------- 3. 登录认领匿名临时配置 ----------

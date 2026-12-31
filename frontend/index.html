@@ -287,10 +287,10 @@
         <div class="brand-row"><h1>今天吃什么</h1><span class="ver">V3 · 说一句话就行</span><span class="ver" id="whoami">匿名模式</span>
           <label class="model-switch" title="快速切换模型（保存到当前身份配置）"><span>模型</span>
             <select id="quickModel" aria-label="快速切换模型">
+              <option value="ollama">本地 Ollama</option>
               <option value="deepseek">DeepSeek</option>
               <option value="kimi">Kimi</option>
               <option value="openai">OpenAI</option>
-              <option value="ollama">本地 Ollama</option>
               <option value="custom">自定义</option>
             </select>
           </label>
@@ -331,7 +331,7 @@
         <input type="text" id="chatInput" maxlength="500" placeholder="例如：两个人吃，想清淡一点，预算 40…" />
         <button class="btn primary" id="chatSend">发送</button>
       </div>
-      <div class="mini-note">模型不可用或超时会自动退回规则推荐；对话原文不会保存到数据库。</div>
+      <div class="mini-note">未接入 Key 默认本地 Ollama；模型不可用或超时会自动退回规则推荐并提示，对话原文不会保存到数据库。</div>
     </section>
 
     <!-- ================= 🎯 智能推荐 3+1 ================= -->
@@ -693,21 +693,21 @@
         <div class="form-grid">
           <label class="field"><span>Provider（服务商）</span>
             <select id="setProvider">
-              <option value="deepseek">DeepSeek（默认）</option>
+              <option value="ollama">本地 Ollama（默认）</option>
+              <option value="deepseek">DeepSeek</option>
               <option value="kimi">Kimi（Moonshot）</option>
               <option value="openai">OpenAI</option>
-              <option value="ollama">本地 Ollama</option>
               <option value="custom">自定义（手填）</option>
             </select>
           </label>
           <label class="field"><span>Base URL</span>
-            <input type="text" id="setBaseUrl" placeholder="https://api.deepseek.com/v1" autocomplete="off" />
+            <input type="text" id="setBaseUrl" placeholder="http://127.0.0.1:11434/v1" autocomplete="off" />
           </label>
           <label class="field"><span>API Key（登录存账号隐私信息；匿名临时保存，不回显）</span>
             <input type="password" id="setApiKey" placeholder="未设置" autocomplete="new-password" />
           </label>
           <label class="field"><span>模型名</span>
-            <input type="text" id="setModel" placeholder="deepseek-chat" autocomplete="off" />
+            <input type="text" id="setModel" placeholder="qwen2.5:7b-instruct" autocomplete="off" />
           </label>
           <label class="field"><span>视觉 Provider（可选，留空复用文本 Provider）</span>
             <select id="setVisionProvider">
@@ -734,7 +734,7 @@
           </div>
           <div class="hint settings-msg" id="settingsMsg"></div>
         </div>
-        <div class="hint">登录后：模型配置与 API Key 保存到你的账号隐私信息（数据库私有表，仅后端使用，接口只显示「已设置 / 未设置」）。匿名时：只临时保存在服务器内存 30 分钟（不写 backend/.env、不写数据库），到期自动清理；可在上方卡片选择立即清理、延长 30 分钟或登录保存到账户。切换 Provider 会自动填入预设地址和模型名，可手改覆盖。</div>
+        <div class="hint">未接入 API Key 时默认使用本地 Ollama（无需 Key）；本地模型未启动或连接失败时，会自动回退规则引擎并提示你接入 Key。登录后：模型配置与 API Key 保存到你的账号隐私信息（数据库私有表，仅后端使用，接口只显示「已设置 / 未设置」）。匿名时：只临时保存在服务器内存 30 分钟（不写 backend/.env、不写数据库），到期自动清理；可在上方卡片选择立即清理、延长 30 分钟或登录保存到账户。切换 Provider 会自动填入预设地址和模型名，可手改覆盖。</div>
       </div>
       <div class="card" id="usageCard">
         <div class="card-title">近 7 天模型调用用量
@@ -2638,7 +2638,9 @@ async function sendChat(presetText) {
     } else if (r && r.source === "llm") {
       badge2 = "模型推荐" + (r.model ? " · " + r.model : "");
     } else if (r && r.source === "rule") {
-      badge2 = degraded ? "规则推荐（本地降级）" : "规则推荐（模型暂不可用，已降级）";
+      badge2 = degraded ? "规则推荐（本地降级）"
+        : (r.fallback_reason === "local_unavailable" ? "规则推荐（本地模型不可用）"
+        : (r.fallback_reason === "not_configured" ? "规则推荐（未配置 Key）" : "规则推荐（模型暂不可用，已降级）"));
     }
     appendChat("ai", text2, badge2);
     pushChatTurn("user", text);
@@ -2652,7 +2654,9 @@ async function sendChat(presetText) {
   let badge = "";
   let replyText = r.reply || r.reason || "已为你挑好，看看合不合口味。";
   if (r.source === "llm") badge = "模型推荐" + (r.model ? " · " + r.model : "");
-  else if (r.source === "rule") badge = degraded ? "规则推荐（本地降级）" : "规则推荐（模型暂不可用，已降级）";
+  else if (r.source === "rule") badge = degraded ? "规则推荐（本地降级）"
+    : (r.fallback_reason === "local_unavailable" ? "规则推荐（本地模型不可用）"
+    : (r.fallback_reason === "not_configured" ? "规则推荐（未配置 Key）" : "规则推荐（模型暂不可用，已降级）"));
   if (degraded && replyText.indexOf("已降级") < 0) replyText = "对话服务暂时不可用，已降级为本地规则推荐：" + replyText;
   appendChat("ai", replyText, badge);
   setLastRecContext(r);
@@ -2888,16 +2892,17 @@ function scopeSummary(s) {
   if (!s) return "";
   if (s.scope === "anonymous") {
     const mins = Math.max(1, Math.ceil(Number(s.expires_in || 1800) / 60));
-    if (s.provider === "ollama" && !s.api_key_set) return "匿名临时 · 本地无需 Key";
+    if (s.provider === "ollama" && !s.api_key_set) return "匿名 · 本地无需 Key";
     if (s.api_key_set) return "匿名 · 临时 Key（约剩 " + mins + " 分钟）";
     if (s.deployment_key_set && s.provider === s.deployment_provider) return "匿名 · 沿用部署默认 Key";
     return "匿名 · 临时配置（未填 Key）";
   }
   if (s.scope === "user") {
-    if (s.provider === "ollama" && !s.api_key_set) return "账号 · 本地无需 Key";
+    if (s.provider === "ollama" && !s.api_key_set) return "账号 · 默认本地（无需 Key）";
     return s.api_key_set ? "账号已存 Key" : "账号未配置 Key";
   }
-  return s.api_key_set ? "部署默认 Key" : "未配置 Key";
+  if (s.provider === "ollama" && !s.api_key_set) return "默认本地（无需 Key）";
+  return s.api_key_set ? "部署默认 Key" : "未配置 Key · 将回退规则";
 }
 
 function effectiveKeyReady(s) {
@@ -2933,7 +2938,7 @@ function applyLLMSettings(s, clearMsgs) {
   quickSettings = s;
   const sel = document.getElementById("quickModel");
   if (sel) {
-    const prov = s.provider || "deepseek";
+    const prov = s.provider || "ollama";
     let hasOpt = false;
     try {
       hasOpt = Array.prototype.some.call(sel.options || [], function (o) { return o && o.value === prov; });
@@ -2945,7 +2950,7 @@ function applyLLMSettings(s, clearMsgs) {
   updateAnonKeyCard(s);
 
   const provEl = document.getElementById("setProvider");
-  if (provEl) provEl.value = s.provider || "deepseek";
+  if (provEl) provEl.value = s.provider || "ollama";
   const baseEl = document.getElementById("setBaseUrl");
   if (baseEl) baseEl.value = s.base_url || "";
   const modelEl = document.getElementById("setModel");
@@ -2995,12 +3000,12 @@ async function onQuickModelChange(e) {
   const p = SET_PRESETS[prov];
   if (!p) return;
   const payload = prov === "custom" ? { provider: "custom" } : { provider: prov, base_url: p.base_url, model: p.model };
-  const prev = quickSettings && quickSettings.provider ? quickSettings.provider : "deepseek";
+  const prev = quickSettings && quickSettings.provider ? quickSettings.provider : "ollama";
   try {
     const s = await ApiStore._request("/api/settings/llm", { method: "PUT", body: JSON.stringify(payload) }, 8000);
     let notice = "";
     if (prov === "custom") notice = "请到设置页填写地址/模型/Key";
-    else if (prov !== "ollama" && !effectiveKeyReady(s)) notice = "请去设置页填写 Key";
+    else if (prov !== "ollama" && !effectiveKeyReady(s)) notice = "未填 Key，将使用规则推荐；请去设置页填写 Key";
     applyLLMSettings(s, false);
     const hint = document.getElementById("quickModelHint");
     if (hint) hint.textContent = (QUICK_MODEL_LABELS[s.provider] || s.provider || "模型") + " · " + scopeSummary(s) + (notice ? " · " + notice : "");

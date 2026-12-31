@@ -223,8 +223,8 @@ def main() -> int:
 
         st, dishes0 = call(base_a, "GET", "/api/dishes")
         check(
-            "GET /api/dishes 基线 1000 道且系统菜 owner_id=null",
-            st == 200 and isinstance(dishes0, list) and len(dishes0) == 1000
+            "GET /api/dishes 基线 2000 道且系统菜 owner_id=null",
+            st == 200 and isinstance(dishes0, list) and len(dishes0) == 2000
             and all(d.get("owner_id") is None and d.get("is_mine") is False for d in dishes0),
             f"count={len(dishes0) if isinstance(dishes0, list) else st}",
         )
@@ -290,20 +290,20 @@ def main() -> int:
         names_b_sys = {d["name"] for d in (list_b_sys or [])}
         names_anon = {d["name"] for d in (list_anon or [])}
         check(
-            "A include_mine=1 含自建菜；include_mine=0 只系统菜（1000）",
+            "A include_mine=1 含自建菜；include_mine=0 只系统菜（2000）",
             st == 200 and st2 == 200 and name_simple in names_a_mine
-            and name_simple not in names_a_sys and len(list_a_sys or []) == 1000,
+            and name_simple not in names_a_sys and len(list_a_sys or []) == 2000,
             f"mine={len(list_a_mine or [])} sys={len(list_a_sys or [])}",
         )
         check(
-            "B 默认与 include_mine=0 都看不到 A 的自建菜（B 默认 1000）",
+            "B 默认与 include_mine=0 都看不到 A 的自建菜（B 默认 2000）",
             st3 == 200 and st4 == 200 and name_simple not in names_b
-            and name_simple not in names_b_sys and len(list_b or []) == 1000,
+            and name_simple not in names_b_sys and len(list_b or []) == 2000,
             f"b={len(list_b or [])} bsys={len(list_b_sys or [])}",
         )
         check(
-            "匿名（默认用户 Axuan）看不到 A 的自建菜（1000）",
-            st5 == 200 and name_simple not in names_anon and len(list_anon or []) == 1000,
+            "匿名（默认用户 Axuan）看不到 A 的自建菜（2000）",
+            st5 == 200 and name_simple not in names_anon and len(list_anon or []) == 2000,
             f"anon={len(list_anon or [])}",
         )
 
@@ -527,8 +527,8 @@ def main() -> int:
             leftover = int(cur.fetchone()["c"])
             cur.execute("SELECT COUNT(*) AS c FROM users WHERE username LIKE 'v3fa_%%' OR username LIKE 'v3fb_%%'")
             user_left = int(cur.fetchone()["c"])
-        check("清理：dishes 回到 1000 且无 V3F-/测试用户残留",
-              dish_count == 1000 and leftover == 0 and user_left == 0,
+        check("清理：dishes 回到 2000 且无 V3F-/测试用户残留",
+              dish_count == 2000 and leftover == 0 and user_left == 0,
               f"dishes={dish_count} leftover={leftover} users={user_left}")
 
     passed = sum(1 for _, ok, _ in RESULTS if ok)

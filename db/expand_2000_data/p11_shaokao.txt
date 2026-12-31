@@ -1,0 +1,7 @@
+# 扩菜至 2000 · 烧烤 5 道（日常外卖常见）
+# 格式：name|cuisine|type|taste|health|mood|meal|ingr|price|kcal|spicy|heaviness|serving
+烤鸡翅|其他|烧烤|鲜/重口|高蛋白|开心/想解压|晚餐/夜宵||7|326|0|heavy|single
+烤鸡胗|其他|烧烤|鲜/重口|高蛋白|开心/想解压|晚餐/夜宵|内脏|10|272|0|heavy|single
+烤豆皮|其他|烧烤|鲜/重口|高蛋白|开心/想解压|晚餐/夜宵||7|411|0|heavy|single
+烤金针菇|其他|烧烤|鲜/重口|蔬菜|开心/想解压|晚餐/夜宵|香菇|17|220|0|heavy|single
+烤馒头片|其他|烧烤|鲜/重口||开心/想解压|晚餐/夜宵||12|261|0|heavy|single

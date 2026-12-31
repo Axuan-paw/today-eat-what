@@ -54,16 +54,37 @@ def _empty_menu_response() -> dict:
     }
 
 
-def _fallback(profile: dict, dishes: list[dict], opts: dict, err: Exception | None = None) -> dict:
-    """模型不可用/校验失败时的规则回退（与 /api/recommend 同结构 + reply/model）。"""
+def _fallback(profile: dict, dishes: list[dict], opts: dict, err: Exception | None = None,
+              runtime: dict | None = None) -> dict:
+    """模型不可用/校验失败时的规则回退（与 /api/recommend 同结构 + reply/model）。
+
+    V4.2：未接入 Key 默认本地 Ollama；本地不可用时回退规则引擎，并明确提示接入 API Key。
+    """
     res = dict(rules.recommend(profile, dishes, opts or {}))
     if res.get("source") == "none" or res.get("dish") is None:
         return _empty_menu_response()
     top = res.get("top") or []
     reason_text = (top[0].get("reason") if top else None) or res.get("reason") or ""
-    if err is not None and "限流" in str(err):
+    rt = runtime or {}
+    provider = (rt.get("provider") or "").lower()
+    err_code = getattr(err, "error_code", "") or ""
+    if provider == "ollama":
+        res["fallback_reason"] = "local_unavailable"
+        res["reply"] = (
+            "本地模型未启动或连接失败，已先用规则引擎为你推荐：" + reason_text
+            + "；可在设置页接入 API Key（DeepSeek / Kimi / OpenAI）启用大模型，或启动本地 Ollama 后重试。"
+        )
+    elif err_code == "not_configured" or (provider not in ("mock", "ollama") and not (rt.get("api_key") or "")):
+        res["fallback_reason"] = "not_configured"
+        res["reply"] = (
+            "当前模型未配置 API Key，已先用规则引擎为你推荐：" + reason_text
+            + "；可在设置页接入 Key 启用大模型，或切换为本地 Ollama。"
+        )
+    elif err is not None and "限流" in str(err):
+        res["fallback_reason"] = "rate_limited"
         res["reply"] = "模型暂时不可用（模型调用受限流，请稍后再试），先用规则为你推荐：" + reason_text
     else:
+        res["fallback_reason"] = "model_unavailable"
         res["reply"] = "模型暂时不可用，先用规则为你推荐：" + reason_text
     res["model"] = None
     return res
@@ -173,6 +194,46 @@ def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int
             "hits": score_map[eid]["hits"],
             "tier": score_map[eid].get("tier"),
         }
+
+    # 小模型偶尔只给 1~2 道主推（prompt 要求候选≥3 时正好 3 道）：从候选里按既有顺序补齐，
+    # 保证前端 3+1 契约；只从候选池取菜，不编造菜品，理由用规则命中生成。
+    target_top = min(MAX_TOP, len(cand_map))
+    if len(top_entries) < target_top:
+        used_ids = {e["dish"].get("id") for e in top_entries}
+        explore_id = explore_entry["dish"].get("id") if explore_entry else None
+        for did, dish in cand_map.items():
+            if len(top_entries) >= target_top:
+                break
+            if did in used_ids or did == explore_id:
+                continue
+            meta = score_map[did]
+            top_entries.append(
+                {
+                    "dish": dish,
+                    "reason": rules.build_reason(meta.get("hits") or [], "exploit"),
+                    "score": meta.get("score", 0),
+                    "hits": meta.get("hits") or [],
+                    "tier": meta.get("tier"),
+                }
+            )
+            used_ids.add(did)
+        if len(top_entries) < target_top:
+            for did, dish in cand_map.items():
+                if len(top_entries) >= target_top:
+                    break
+                if did in used_ids:
+                    continue
+                meta = score_map[did]
+                top_entries.append(
+                    {
+                        "dish": dish,
+                        "reason": rules.build_reason(meta.get("hits") or [], "exploit"),
+                        "score": meta.get("score", 0),
+                        "hits": meta.get("hits") or [],
+                        "tier": meta.get("tier"),
+                    }
+                )
+                used_ids.add(did)
 
     # 模型不按档位约束选（没选出优秀档）时兜底：用候选里第一道优秀替换 top 最后一条，
     # 保证「有优秀候选时主推必含优秀」；理由用规则命中生成，不编造菜品信息。
@@ -331,6 +392,7 @@ def _explain_reply(profile: dict, message: str, opts: dict, dishes: list[dict], 
     reply = rule_reply
     source = "rule"
     model = None
+    explain_failed = False
     if last.get("dish_name"):
         try:
             data = llm.complete_json(
@@ -346,7 +408,9 @@ def _explain_reply(profile: dict, message: str, opts: dict, dishes: list[dict], 
                 source = "llm"
                 model = runtime.get("model") or None
         except Exception:
-            pass
+            explain_failed = True
+    if source == "rule" and last.get("dish_name") and provider == "ollama" and explain_failed:
+        reply = (rule_reply + "（本地模型暂时不可用，已使用规则解释；可在设置页接入 API Key 启用大模型）")[:240]
     return {
         "dish": None,
         "reason": reply,
@@ -438,7 +502,7 @@ def chat_recommend(req: ChatIn):
         result["intent"] = intent_info
         return result
     except Exception as exc:
-        fb = _fallback(eff_profile, pool, opts, err=exc)
+        fb = _fallback(eff_profile, pool, opts, err=exc, runtime=runtime)
         fb["intent"] = intent_info
         return fb
 

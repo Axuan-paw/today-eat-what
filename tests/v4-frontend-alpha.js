@@ -183,7 +183,7 @@ async function main() {
     'user=' + (api.getCurrentUser() && api.getCurrentUser().username));
   const st = await api.store.load();
   api.applyState(st);
-  ok('初始化状态：拉到 1000 道菜单 + 画像', api.state.dishes.length === 1000 && !!api.state.profile,
+  ok('初始化状态：拉到 2000 道菜单 + 画像', api.state.dishes.length === 2000 && !!api.state.profile,
     'dishes=' + api.state.dishes.length);
 
   // ---------- 1. 保存偏好（旧缓存 portionSize="medium" 也能保存成功） ----------

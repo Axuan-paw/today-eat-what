@@ -1,12 +1,12 @@
-"""模型设置读写（V4.1 按身份隔离）。
+"""模型设置读写（V4.1 按身份隔离 + V4.2 默认本地 Ollama）。
 
 存储规则：
 - 登录用户：整套文本/视觉模型配置 + API Key 存在 `user_private_settings`（账号隐私信息，
   仅本人读写；API 响应永不回显 Key 字面量，只给 api_key_set / vision_api_key_set）。
 - 未登录（匿名）：配置只放服务端进程内存（按 X-Anon-Id 分桶，30 分钟无操作自动清理），
   不写 backend/.env、不写数据库；服务重启即清空。可用 DELETE /api/settings/llm/temp 立即清。
-- 既无用户配置也无匿名临时配置时，匿名读取/运行回落到 backend/.env 的部署默认配置
-  （部署默认 Key 不会复制到匿名临时记录或用户隐私表）。
+- 用户未接入 API Key 时默认使用本地 Ollama（无需 Key）；本地不可用时由对话层回退规则引擎并提示接入 Key。
+- 匿名无任何临时配置时读取 backend/.env 的部署默认配置（当前默认本地 Ollama、空 Key）。
 
 兼容约定：
 - .env 一行一条 KEY=VALUE；只改自己关心的键；GET 永不返回 api_key 字面量。
@@ -30,6 +30,9 @@ ENV_FILE = BACKEND_DIR / ".env"
 # 匿名临时配置：默认 30 分钟（可用环境变量覆盖，测试用短 TTL）
 ANON_TTL_DEFAULT_SECONDS = 30 * 60
 ANON_TTL_ENV = "LLM_ANON_KEY_TTL_SECONDS"
+
+# 默认 Provider：用户未接入 Key 时走本地 Ollama（无需 Key）
+DEFAULT_PROVIDER = "ollama"
 
 # provider 预设（PUT 只传 provider 时用它们填默认 base_url / model；用户手填可覆盖）
 PRESETS: dict[str, dict[str, str]] = {
@@ -120,7 +123,7 @@ def _anon_set(cfg: dict) -> None:
 def _file_config() -> dict:
     """读取 backend/.env 的完整模型配置（内部使用，可能含 key 字面量）。"""
     f = _read_file()
-    provider = _clean(f.get("LLM_PROVIDER")) or "deepseek"
+    provider = _clean(f.get("LLM_PROVIDER")) or DEFAULT_PROVIDER
     preset = PRESETS.get(provider, {})
     return {
         "provider": provider,
@@ -134,8 +137,8 @@ def _file_config() -> dict:
     }
 
 
-def _preset_config(provider: str = "deepseek") -> dict:
-    prov = provider if provider in PRESETS else "deepseek"
+def _preset_config(provider: str = DEFAULT_PROVIDER) -> dict:
+    prov = provider if provider in PRESETS else DEFAULT_PROVIDER
     preset = PRESETS.get(prov, {})
     return {
         "provider": prov,
@@ -151,7 +154,7 @@ def _preset_config(provider: str = "deepseek") -> dict:
 
 def _row_to_cfg(row: dict) -> dict:
     return {
-        "provider": _clean(row.get("llm_provider")) or "deepseek",
+        "provider": _clean(row.get("llm_provider")) or DEFAULT_PROVIDER,
         "base_url": _clean(row.get("llm_base_url")),
         "model": _clean(row.get("llm_model")),
         "api_key": _clean(row.get("llm_api_key")),
@@ -188,7 +191,7 @@ def _save_user_cfg(user_id: int, cfg: dict) -> None:
             "vision_base_url = VALUES(vision_base_url), vision_api_key = VALUES(vision_api_key)",
             (
                 user_id,
-                _clean(cfg.get("provider")) or "deepseek",
+                _clean(cfg.get("provider")) or DEFAULT_PROVIDER,
                 _clean(cfg.get("base_url")),
                 _clean(cfg.get("model")),
                 _clean(cfg.get("api_key")),
@@ -203,7 +206,7 @@ def _save_user_cfg(user_id: int, cfg: dict) -> None:
 def _mask_cfg(cfg: dict, scope: str, expires_in: int | None = None) -> dict:
     """设置页响应：只给 api_key_set / vision_api_key_set，绝不回显 key 字面量。"""
     out = {
-        "provider": cfg.get("provider") or "deepseek",
+        "provider": cfg.get("provider") or DEFAULT_PROVIDER,
         "base_url": cfg.get("base_url") or "",
         "model": cfg.get("model") or "",
         "api_key_set": bool(_clean(cfg.get("api_key"))),
@@ -264,7 +267,7 @@ def _write_updates(updates: dict[str, str]) -> None:
 def _deployment_meta(out: dict, file_cfg: dict | None = None) -> dict:
     """附上部署默认配置的 provider 与“是否配了 Key”（不含 Key 字面量），供前端提示匿名兜底。"""
     cfg = file_cfg if file_cfg is not None else _file_config()
-    out["deployment_provider"] = cfg.get("provider") or "deepseek"
+    out["deployment_provider"] = cfg.get("provider") or DEFAULT_PROVIDER
     out["deployment_key_set"] = bool(_clean(cfg.get("api_key")))
     return out
 
@@ -276,7 +279,7 @@ def get_llm_settings() -> dict:
     if uid is not None:
         cfg = _get_user_cfg(uid)
         if cfg is None:
-            return _deployment_meta(_mask_cfg(_preset_config("deepseek"), "user"), file_cfg)
+            return _deployment_meta(_mask_cfg(_preset_config(DEFAULT_PROVIDER), "user"), file_cfg)
         return _deployment_meta(_mask_cfg(cfg, "user"), file_cfg)
     entry = _anon_get()
     if entry is not None:
@@ -336,7 +339,7 @@ def update_llm_settings(patch: dict) -> dict:
 
     uid = current_user_id.get()
     if uid is not None:
-        current_cfg = _get_user_cfg(uid) or _preset_config("deepseek")
+        current_cfg = _get_user_cfg(uid) or _preset_config(DEFAULT_PROVIDER)
         new_cfg = _apply_patch(current_cfg, patch, allowed)
         _save_user_cfg(uid, new_cfg)
         return _deployment_meta(_mask_cfg(new_cfg, "user"))
@@ -418,7 +421,7 @@ def get_llm_runtime() -> dict:
             row_cfg = _get_user_cfg(uid)
         except Exception:
             row_cfg = None
-        cfg = row_cfg if row_cfg is not None else _preset_config("deepseek")
+        cfg = row_cfg if row_cfg is not None else _preset_config(DEFAULT_PROVIDER)
     else:
         entry = _anon_get()
         if entry is not None:
@@ -438,12 +441,12 @@ def get_llm_runtime() -> dict:
             return val
         return fallback
 
-    provider = (env("LLM_PROVIDER", cfg.get("provider") or "deepseek") or "deepseek").lower()
+    provider = (env("LLM_PROVIDER", cfg.get("provider") or DEFAULT_PROVIDER) or DEFAULT_PROVIDER).lower()
     preset = PRESETS.get(provider, {})
     if provider == "mock":
         # mock 不是真实 provider：base/model 沿用当前配置或 .env 里的，仅用于展示 model 名
-        default_base = cfg.get("base_url") or file_cfg.get("base_url") or PRESETS["deepseek"]["base_url"]
-        default_model = cfg.get("model") or file_cfg.get("model") or PRESETS["deepseek"]["model"]
+        default_base = cfg.get("base_url") or file_cfg.get("base_url") or PRESETS[DEFAULT_PROVIDER]["base_url"]
+        default_model = cfg.get("model") or file_cfg.get("model") or PRESETS[DEFAULT_PROVIDER]["model"]
     else:
         default_base = cfg.get("base_url") or preset.get("base_url", "")
         default_model = cfg.get("model") or preset.get("model", "")

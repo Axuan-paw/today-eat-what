@@ -268,9 +268,9 @@ def main() -> int:
               and bool(isinstance(login_b, dict) and login_b.get("token")) and st_b_after == 401,
               f"9wrong={set(b_wrong_sts)} ok={st_b_ok} after={st_b_after}")
 
-        # 收尾前：dishes 仍 1000
+        # 收尾前：dishes 仍 2000
         st, dishes = call("GET", "/api/dishes")
-        check("菜品列表仍 1000 道（未受影响）", st == 200 and isinstance(dishes, list) and len(dishes) == 1000)
+        check("菜品列表仍 2000 道（未受影响）", st == 200 and isinstance(dishes, list) and len(dishes) == 2000)
 
     finally:
         # 1) 删测试用户（显式按序清，避免 FK 级联差异）

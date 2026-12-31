@@ -1,0 +1,7 @@
+# 扩菜至 2000 · 饼 5 道（日常外卖常见）
+# 格式：name|cuisine|type|taste|health|mood|meal|ingr|price|kcal|spicy|heaviness|serving
+酱香饼|其他|饼|鲜/重口||开心|早餐/午餐/下午茶||14|474|0|medium|single
+千层饼|其他|饼|鲜||开心|早餐/午餐/下午茶||15|443|0|medium|single
+家常烙饼|其他|饼|鲜||开心|早餐/午餐/下午茶||12|378|0|medium|single
+鸡蛋葱花饼|其他|饼|鲜|高蛋白|开心|早餐/午餐/下午茶|鸡蛋/葱|14|426|0|medium|single
+牛肉馅饼|其他|饼|鲜|高蛋白|开心|早餐/午餐/下午茶|牛羊肉|11|278|0|medium|single

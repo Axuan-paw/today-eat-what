@@ -103,7 +103,10 @@ def test_llm_settings(patch: Optional[LLMSettingsPatch] = None):
         snippet = reply.replace("\n", " ")[:40]
         return {"ok": True, "detail": f"连接成功（{model or '默认模型'}）：{snippet}"}
     except llm.LLMError as exc:
-        return {"ok": False, "detail": str(exc)}
+        detail = str(exc)
+        if provider == "ollama" and str(exc).find("无法连接模型服务") >= 0:
+            detail += "；可在设置页接入 API Key（DeepSeek / Kimi / OpenAI）启用大模型"
+        return {"ok": False, "detail": detail}
     except Exception as exc:  # 兜底：任何异常都以 {ok:false} 返回，不抛 500
         return {"ok": False, "detail": f"连接失败：{exc}"}
 

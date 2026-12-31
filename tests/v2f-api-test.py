@@ -112,7 +112,7 @@ def main() -> int:
 
         # ---------------- /api/dishes 读取 ----------------
         st, dishes, _ = call("GET", "/api/dishes")
-        check("GET /api/dishes -> 1000 道菜（扩菜至 1000 后）", st == 200 and len(dishes) == 1000, f"count={len(dishes) if isinstance(dishes, list) else '?'}")
+        check("GET /api/dishes -> 2000 道菜（扩菜至 2000 后）", st == 200 and len(dishes) == 2000, f"count={len(dishes) if isinstance(dishes, list) else '?'}")
         names = [d["name"] for d in dishes]
         check("菜品名单含老菜与各菜系新菜", all(n in names for n in (
             "麻辣烫", "沙拉", "炸鸡", "皮蛋瘦肉粥", "麻辣香锅", "鸡胸肉沙拉",
@@ -121,6 +121,8 @@ def main() -> int:
             # 扩菜至 1000 后各菜系新增样例
             "鱼香茄子", "北京烤鸭", "小馄饨", "裤带面", "傣味柠檬鸡", "三文鱼寿司",
             "泰式绿咖喱鸡", "西冷牛排", "锅包肉", "螺蛳粉", "剁椒金针菇", "杨枝甘露", "豆浆",
+            # 扩菜至 2000 后日常外卖新增样例
+            "鱼香肉丝盖饭", "排骨焖饭", "重庆豌杂面", "酸辣土豆丝", "卤肉卷饼",
         )))
         lmt = next((d for d in dishes if d["name"] == "麻辣烫"), None)
         check("菜品带 id / 标签 / 可调项", bool(lmt and lmt["id"] and lmt["tags"] and lmt["meal_tags"] and len(lmt["options"]) == 7), f"麻辣烫 tags={lmt and lmt['tags']} meal={lmt and lmt['meal_tags']} options={lmt and len(lmt['options'])}")
@@ -307,12 +309,12 @@ def main() -> int:
         allow_origin = {k.lower(): v for k, v in hdrs.items()}.get("access-control-allow-origin")
         check("CORS 预检放行 127.0.0.1:5173", st == 200 and allow_origin == "http://127.0.0.1:5173", f"status={st} allow-origin={allow_origin}")
 
-        # 收尾：删掉剩余的测试菜，确认 dishes 回到 1000
+        # 收尾：删掉剩余的测试菜，确认 dishes 回到 2000
         for cid in list(created_ids):
             call("DELETE", f"/api/dishes/{cid}")
             created_ids.remove(cid)
         st, final_dishes, _ = call("GET", "/api/dishes")
-        check("清理后 dishes 回到 1000 道", len(final_dishes) == 1000, f"count={len(final_dishes)}")
+        check("清理后 dishes 回到 2000 道", len(final_dishes) == 2000, f"count={len(final_dishes)}")
 
     finally:
         # 1) 删除本次测试新建的菜

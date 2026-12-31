@@ -157,7 +157,7 @@ def main() -> int:
 
         # ---------- 匿名用户冒烟 ----------
         st, dishes = call(base, "GET", "/api/dishes")
-        check("匿名：GET /api/dishes 可用（1000 道）", st == 200 and len(dishes if isinstance(dishes, list) else []) == 1000)
+        check("匿名：GET /api/dishes 可用（2000 道）", st == 200 and len(dishes if isinstance(dishes, list) else []) == 2000)
         st, anon = call(base, "POST", "/api/chat/recommend", {"message": "预算30以内，清淡一点，不要香菜"})
         anon_names = [e["dish"]["name"] for e in (anon.get("top") or [])] if isinstance(anon, dict) else []
         check(
@@ -208,7 +208,7 @@ def main() -> int:
         with appdb.cursor() as cur:
             cur.execute("SELECT COUNT(*) c FROM dishes")
             cnt = int(cur.fetchone()["c"])
-        check("清理后 dishes 仍为 1000 道", cnt == 1000, f"count={cnt}")
+        check("清理后 dishes 仍为 2000 道", cnt == 2000, f"count={cnt}")
 
     passed = sum(1 for _, ok in RESULTS if ok)
     print(f"\n合计 {passed}/{len(RESULTS)} 通过")
