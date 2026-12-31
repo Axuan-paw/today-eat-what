@@ -12,7 +12,13 @@ $sc.TargetPath = Join-Path $env:WINDIR 'System32\wscript.exe'
 $sc.Arguments = '"' + (Join-Path $PackageDir 'start.vbs') + '"'
 $sc.WorkingDirectory = $PackageDir
 $icon = Join-Path $PackageDir '今天吃什么-饭碗.ico'
-if (Test-Path -LiteralPath $icon) { $sc.IconLocation = $icon }
+if (Test-Path -LiteralPath $icon) {
+  $iconDir = Join-Path $env:LOCALAPPDATA 'TodayEatWhatIcon'
+  New-Item -ItemType Directory -Path $iconDir -Force | Out-Null
+  $iconLocal = Join-Path $iconDir 'app.ico'
+  Copy-Item -LiteralPath $icon -Destination $iconLocal -Force
+  $sc.IconLocation = $iconLocal
+}
 $sc.Description = '今天吃什么 · AI 美食推荐助手'
 $sc.Save()
 Write-Output "Shortcut created: $lnkPath"
