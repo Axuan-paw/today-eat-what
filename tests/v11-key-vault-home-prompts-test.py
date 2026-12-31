@@ -319,6 +319,30 @@ def main() -> int:
               and key_legacy not in json.dumps(ga_now, ensure_ascii=False)
               and key_custom not in json.dumps(ga_now, ensure_ascii=False))
 
+        # 旧行回填只补空位：Key 库已有该服务商新 Key 时，不能被旧 user_private_settings 行覆盖
+        key_newer = "sk-v11-newer-" + run_id
+        with appdb.cursor(commit=True) as cur:
+            cur.execute(
+                "UPDATE user_api_keys SET api_key = %s WHERE user_id = %s AND kind = 'llm' AND provider = 'custom'",
+                (key_newer, uid_b),
+            )
+            cur.execute(
+                "UPDATE user_private_settings SET llm_api_key = %s WHERE user_id = %s",
+                (key_legacy, uid_b),
+            )
+        st, gb_again = call("GET", "/api/settings/llm", token=tok_b)
+        with appdb.cursor() as cur:
+            cur.execute(
+                "SELECT api_key FROM user_api_keys WHERE user_id = %s AND kind = 'llm' AND provider = 'custom'",
+                (uid_b,),
+            )
+            vault_after_legacy = (cur.fetchone() or {}).get("api_key") or ""
+        check("旧行回填只补空位：Key 库已有新 Key 时不被旧配置行覆盖",
+              st == 200 and gb_again.get("api_key_set") is True
+              and vault_after_legacy == key_newer
+              and key_newer not in json.dumps(gb_again, ensure_ascii=False),
+              f"kept_newer={vault_after_legacy == key_newer}")
+
         # 视觉 Key 也按服务商保留：独立 openai 视觉 Key 切走再切回可恢复
         st, v_save = call(
             "PUT", "/api/settings/llm",
@@ -430,7 +454,7 @@ def main() -> int:
             logs = cur.fetchall()
         logs_text = json.dumps(logs, ensure_ascii=False, default=str)
         purposes = {r.get("purpose") for r in logs}
-        all_keys = [key_custom, key_ds, key_legacy, key_anon_custom, "sk-v11-vision-" + run_id]
+        all_keys = [key_custom, key_ds, key_legacy, key_newer, key_anon_custom, "sk-v11-vision-" + run_id]
         check("llm_call_log：记录 home_prompts 调用且不含任何 Key 字面量",
               "home_prompts" in purposes and len(logs) >= 4 and all(k not in logs_text for k in all_keys),
               f"purpose_has_home={'home_prompts' in purposes} rows={len(logs)}")

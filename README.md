@@ -2,7 +2,7 @@
 
 一个接入大语言模型的 C 端「今天吃什么」点餐推荐应用：先理解你的偏好、预算、心情和本餐场景，再从 **2000 道**日常菜品里做 3+1 推荐；没有配置云端 Key 时也能用本地 Ollama 或规则引擎正常运行。
 
-> 当前版本：**V4.6**（2026-12-31，V4.5 收口后优化：登录 Key 自动补全 + 回复温和平实、去模板化、不偏不倚）
+> 当前版本：**V4.7**（2026-12-31，账号级 API Key 库 + 首页随机日常问题 + 大模型生成池）
 > 完整设计与验收记录见 `docs/`；收口清单见 `docs/02-规划与手册/49-收口验收与后续路线规划.md`。
 
 ## 功能
@@ -10,7 +10,8 @@
 - **对话推荐**：多轮上下文、3+1 推荐（3 道主推 + 1 道惊喜）、换一批、追问解释（为什么推荐 / 辣不辣 / 多少钱）、反馈记录。
 - **规则引擎兜底**：按画像和本轮临时条件（预算、菜系、口味、忌口、时段、人数等）动态加权分档（优秀 / 标准 / 合格），`mood/口味/时段` 为软偏好，硬忌口始终过滤。
 - **菜品库**：2000 道常见外卖菜品，69 个标签、190 组可调项；支持用户自建菜与「我的菜」。
-- **模型配置按身份隔离**：登录用户配置存 `user_private_settings`，匿名配置只放后端内存（TTL 30 分钟）；Key 不回显、不写日志；登录时自动认领匿名配置，账号缺 Key 时自动补全缺失字段（不覆盖账号已有 Key）。
+- **模型配置按身份隔离**：登录用户配置存 `user_private_settings`，API Key 另按服务商存账号级 Key 库 `user_api_keys`（切换模型/服务商不清空旧 Key，切回自动恢复；显式 `api_key=""` 才删除当前服务商 Key）；匿名配置与临时 Key 库只放后端内存（TTL 30 分钟）；Key 不回显、不写日志；登录时自动认领匿名配置，账号缺 Key 时自动补全缺失字段（不覆盖账号已有 Key，旧配置行回填只补空位）。
+- **首页随机日常问题**：每次打开随机展示 6 条快捷问题；有可用大模型时生成 10 条日常问题池（缓存 30 分钟、失败负缓存 2 分钟）并随机抽取，模型不可用/坏 JSON/超时回退本地 38 条题库。
 - **模型调用治理**：超时、重试、限流、并发限制、用量统计、失败降级与规则回退。
 - **账号与安全**：注册 / 登录 / 退出、修改密码、密保问题找回（答案 PBKDF2 哈希、失败限流）。
 - **识图（仅云端视觉 API）**：上传外卖截图识别菜品；未配置视觉 Key、或视觉 Provider 指向本地 Ollama 时明确提示、不编造。本地 Ollama 仅用于文本对话。
@@ -32,7 +33,7 @@ today-eat-what/
 │   ├── requirements.txt
 │   ├── .env.example         # 环境变量模板（复制为 .env 后填写，勿提交 .env）
 │   └── app/
-│       ├── rules.py / intent.py / prompts.py / llm.py / settings.py / auth.py / db.py / repo.py
+│       ├── api_key_vault.py / settings.py / rules.py / intent.py / prompts.py / llm.py / home_prompts.py / auth.py / db.py / repo.py
 │       └── routers/         # auth / chat / dishes / profile / recommend / settings / system / vision
 ├── frontend/                # 单文件前端
 │   ├── index.html
@@ -68,6 +69,7 @@ db/migration_v3_llm.sql
 db/migration_v4_feedback.sql
 db/migration_v4_private_settings.sql
 db/migration_v5_account_security.sql
+db/migration_v6_api_keys.sql
 ```
 
 > 本仓库开发机已有完整库时无需重复导入；补丁均设计为可重复执行/幂等（以对应交付记录为准）。
@@ -119,7 +121,7 @@ backend\.venv\Scripts\python.exe tools\build_portable.py
 ## 配置与边界
 
 - **不要提交** `backend/.env`、`frontend/config.local.js`、`.tmpcheck/`、`截图/外卖截图/` 等本地/私密文件。
-- API Key 当前以明文列存放在本地 `user_private_settings`（演示定位）；上线前应改为加密存储或密钥管理服务。匿名配置仅后端内存暂存（TTL 30 分钟）；会话 token 存库 7 天；密保仅 10 次失败限流、无验证码/邮箱。
+- API Key 当前以明文列存放在本地 `user_private_settings` 与 `user_api_keys`（**演示定位，上线前需改为加密存储或密钥管理服务**）；匿名配置仅后端内存暂存（TTL 30 分钟）；会话 token 存库 7 天；密保仅 10 次失败限流、无验证码/邮箱。
 - 模型调用限流/重试/并发为单进程内存实现，不做分布式限流。
 - 当前不做：本地视觉识别、验证码/邮件找回、多用户后台、真实下单支付。
 
@@ -127,8 +129,11 @@ backend\.venv\Scripts\python.exe tools\build_portable.py
 
 在仓库根目录运行（需 MySQL 已初始化、后端依赖已安装）：
 
+> 注意：V4.6 清理时删除了 `backend/.env`，直接跑测试会报 `Access denied for user 'root' (using password: NO)`。请先按 `backend/.env.example` 新建 `backend/.env` 填好 DB_*，或从 `dist\今天吃什么-v4.6-便携启动包\data\config.env` 只把 `DB_*` 注入当前 PowerShell 进程环境（完整命令见 `docs/03-交付与记录/53-V4.7阶段交付报告（供DSH审阅）.md` §4.2，不要打印/提交私有值）。
+
 ```powershell
 $env:PYTHONPYCACHEPREFIX = "D:\projects\today-eat-what\.tmpcheck\pycache"
+backend\.venv\Scripts\python.exe tests\v11-key-vault-home-prompts-test.py
 backend\.venv\Scripts\python.exe tests\v10-reply-tone-test.py
 backend\.venv\Scripts\python.exe tests\v5-private-settings-test.py
 backend\.venv\Scripts\python.exe tests\v2d-parity.py

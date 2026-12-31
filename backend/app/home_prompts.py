@@ -185,7 +185,8 @@ def _generate_from_llm(rt: dict) -> list[dict[str, str]]:
     if provider == "mock":
         timeout = 2.0
     elif provider == "ollama":
-        timeout = 10.0
+        # 本地 7B 首次加载可能较慢，给 20s；失败仍进 2 分钟负缓存，避免每次打开都等超时
+        timeout = 20.0
     else:
         timeout = 8.0
     # mock 模式下 complete_json 会用 meta["fallback"] 返回确定性结果

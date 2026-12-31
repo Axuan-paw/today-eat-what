@@ -146,12 +146,14 @@ def legacy_keys_from_cfg(cfg: dict) -> list[tuple[str, str, str]]:
 
 
 def import_legacy_keys(user_id: int, cfg: dict) -> None:
-    """把旧行里当前激活的 Key 回填进 Key 库（不覆盖库里同服务商已有的新 Key 吗？幂等覆盖为当前激活值）。
+    """把旧行里当前激活的 Key 回填进 Key 库（只补空位，不覆盖库里已有的新 Key）。
 
     调用时机：读取/更新账号配置、登录认领时。旧版本只保存一列当前激活 Key，回填后用户第一次切走
-    也会留下来，切回来就能自动恢复。
+    也会留下来，切回来就能自动恢复；若 Key 库中该服务商已有值（例如手动更新过的新 Key），保持不动。
     """
     for kind, provider, key in legacy_keys_from_cfg(cfg):
+        if get_key(user_id, kind, provider):
+            continue
         put_key(user_id, kind, provider, key)
 
 
