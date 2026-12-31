@@ -3379,6 +3379,12 @@ async function onQuickModelChange(e) {
   if (!p) return;
   const payload = prov === "custom" ? { provider: "custom" } : { provider: prov, base_url: p.base_url, model: p.model };
   const prev = quickSettings && quickSettings.provider ? quickSettings.provider : "ollama";
+  if (prov !== prev && quickSettings && quickSettings.api_key_set) {
+    const okSwitch = (typeof window === "undefined" || typeof window.confirm !== "function")
+      ? true
+      : window.confirm("切换模型服务商会清空当前已保存的 API Key（避免把旧 Key 发给新服务商）。确定切换吗？");
+    if (!okSwitch) { sel.value = prev; return; }
+  }
   try {
     const s = await ApiStore._request("/api/settings/llm", { method: "PUT", body: JSON.stringify(payload) }, 8000);
     let notice = "";
@@ -3411,9 +3417,27 @@ function collectSettingsPayload() {
 }
 
 async function saveSettings() {
+  const payload = collectSettingsPayload();
+  const old = quickSettings || {};
+  const oldProv = (old.provider || "").toLowerCase();
+  const newProv = (payload.provider || "").toLowerCase();
+  if (old.api_key_set && newProv && newProv !== oldProv && !payload.api_key) {
+    const okTextSwitch = (typeof window === "undefined" || typeof window.confirm !== "function")
+      ? true
+      : window.confirm("切换文本模型服务商会清空当前已保存的 API Key（避免把旧 Key 发给新服务商）。确定保存吗？");
+    if (!okTextSwitch) { setSettingsMsg("已取消保存：当前 Key 未变动", "ok"); return; }
+  }
+  const oldVProv = (old.vision_provider || "").toLowerCase();
+  const newVProv = (payload.vision_provider || "").toLowerCase();
+  if (old.vision_api_key_set && newVProv !== oldVProv && !payload.vision_api_key) {
+    const okVisionSwitch = (typeof window === "undefined" || typeof window.confirm !== "function")
+      ? true
+      : window.confirm("修改视觉服务商会清空当前已保存的视觉 API Key。确定保存吗？");
+    if (!okVisionSwitch) { setSettingsMsg("已取消保存：当前视觉 Key 未变动", "ok"); return; }
+  }
   setSettingsMsg("正在保存…");
   try {
-    const s = await ApiStore._request("/api/settings/llm", { method: "PUT", body: JSON.stringify(collectSettingsPayload()) }, 8000);
+    const s = await ApiStore._request("/api/settings/llm", { method: "PUT", body: JSON.stringify(payload) }, 8000);
     if (s.scope === "anonymous") clearAnonKeep();
     applyLLMSettings(s, false);
     const note = s.scope === "user"
@@ -3457,7 +3481,7 @@ function promptLoginForAnonKey() {
     try { if (typeof userEl.scrollIntoView === "function") userEl.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) {}
     try { if (typeof userEl.focus === "function") userEl.focus(); } catch (e) {}
   }
-  setAuthMsg("请登录 / 注册：登录成功后会自动把刚才的匿名临时模型配置保存到你的账号隐私信息（账号已有配置时不覆盖）", "ok");
+  setAuthMsg("请登录 / 注册：登录成功后会自动把刚才的匿名临时模型配置保存到你的账号隐私信息（账号已有 Key 时不覆盖；账号还没保存 Key 时会自动补全）", "ok");
 }
 
 async function testSettings() {
@@ -3708,8 +3732,27 @@ async function doAuthAction(path) {
     if (passwordEl) passwordEl.value = "";
     let claimNote = "";
     try {
-      const claim = await ApiStore._request("/api/settings/llm/claim", { method: "POST" }, 8000);
-      if (claim && claim.claimed) claimNote = "；刚才的匿名临时模型配置已保存到你的账号隐私信息";
+      // 新版后端在登录/注册响应里已自动完成认领（无需第二次请求，避免网络抖动导致 Key 留在匿名桶里丢失）
+      let claim = null;
+      if (Object.prototype.hasOwnProperty.call(res, "settings_claim")) {
+        claim = res.settings_claim;
+        // settings_claim=null 可能是后端认领失败（或旧调用没带 X-Anon-Id）；本机确有匿名临时配置时再兜底请求一次
+        if (claim === null && typeof anonTempActive !== "undefined" && anonTempActive) {
+          try { claim = await ApiStore._request("/api/settings/llm/claim", { method: "POST" }, 8000); } catch (e2) { claim = null; }
+        }
+      } else {
+        // 兼容旧后端：响应里没有 settings_claim 字段时仍调用认领接口
+        try { claim = await ApiStore._request("/api/settings/llm/claim", { method: "POST" }, 8000); } catch (e2) { claim = null; }
+      }
+      if (claim && claim.claimed) {
+        claimNote = claim.merged
+          ? "；刚才的匿名临时模型配置已补全保存到你的账号隐私信息"
+          : "；刚才的匿名临时模型配置已保存到你的账号隐私信息";
+      } else if (claim && claim.reason === "already_configured" && typeof anonTempActive !== "undefined" && anonTempActive) {
+        claimNote = "；账号已有模型 Key，本次匿名临时配置未覆盖（如刚填了新 Key，请到设置页重新保存）";
+      } else if (typeof anonTempActive !== "undefined" && anonTempActive && !claim) {
+        claimNote = "；匿名临时模型配置暂未同步成功，请到设置页确认 Key 是否已保存";
+      }
     } catch (e) {}
     clearAnonKeep();
     setAuthPanelMsg("changePwMsg", "");

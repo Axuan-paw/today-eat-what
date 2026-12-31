@@ -65,7 +65,7 @@ def extend_llm_temp_settings():
     return settings.extend_anon_settings()
 
 
-@router.post("/llm/claim", summary="登录后把当前匿名临时配置保存到账号隐私信息")
+@router.post("/llm/claim", summary="登录后把当前匿名临时配置保存/补全到账号隐私信息")
 def claim_llm_settings():
     uid = current_user_id.get()
     if uid is None:

@@ -385,18 +385,57 @@ def extend_anon_settings() -> dict:
     return {"ok": True, "expires_in": ttl}
 
 
+def _merge_anon_missing_into_user(user_cfg: dict, anon_cfg: dict) -> tuple[dict, bool]:
+    """账号已有配置行但缺少 Key 时，用匿名临时配置补全缺失的 Key（不覆盖账号已有 Key）。
+
+    - 账号文本 Key 为空、匿名有文本 Key：整套文本模型配置随 Key 一起采用，避免 Key 与 provider/base/model 错配。
+    - 账号视觉 Key 为空、匿名有视觉 Key：同样补全视觉配置。
+    - 两边都有 Key：视为账号已有配置，不做任何覆盖（保持原有「已有配置不覆盖」行为）。
+    """
+    merged = dict(user_cfg)
+    changed = False
+    if not _clean(user_cfg.get("api_key")) and _clean(anon_cfg.get("api_key")):
+        for k in ("provider", "base_url", "model", "api_key"):
+            v = _clean(anon_cfg.get(k))
+            if k == "provider" and not v:
+                v = DEFAULT_PROVIDER
+            if _clean(merged.get(k)) != v:
+                merged[k] = v
+                changed = True
+    if not _clean(user_cfg.get("vision_api_key")) and _clean(anon_cfg.get("vision_api_key")):
+        for k in ("vision_provider", "vision_model", "vision_base_url", "vision_api_key"):
+            v = _clean(anon_cfg.get(k))
+            if _clean(merged.get(k)) != v:
+                merged[k] = v
+                changed = True
+    return merged, changed
+
+
 def claim_anon_settings(user_id: int) -> dict:
-    """登录后认领：把当前匿名桶的临时配置转入该用户的私有表（仅当账号还没有私有配置）。"""
+    """登录后认领：把当前匿名桶的临时配置转入该用户的私有表。
+
+    - 账号没有配置行：整份写入并清空匿名桶（原行为）。
+    - 账号已有配置但缺 Key：只补全缺失的 Key/对应配置，返回 claimed=true, merged=true
+      （修复「登录后 Key 丢失」：账号曾保存过无 Key 配置行时，原逻辑直接拒绝认领）。
+    - 账号已有 Key：不覆盖，保留匿名桶，返回 claimed=false/reason=already_configured。
+    """
     entry = _anon_get()
     if entry is None:
         return {"claimed": False, "reason": "no_temp"}
-    if _get_user_cfg(user_id) is not None:
+    existing = _get_user_cfg(user_id)
+    if existing is None:
+        cfg = entry["cfg"]
+        _save_user_cfg(user_id, cfg)
+        with _ANON_LOCK:
+            _ANON_STORE.pop(_anon_bucket(), None)
+        return {"claimed": True, "merged": False, "settings": _deployment_meta(_mask_cfg(cfg, "user"))}
+    merged, changed = _merge_anon_missing_into_user(existing, entry["cfg"])
+    if not changed:
         return {"claimed": False, "reason": "already_configured"}
-    cfg = entry["cfg"]
-    _save_user_cfg(user_id, cfg)
+    _save_user_cfg(user_id, merged)
     with _ANON_LOCK:
         _ANON_STORE.pop(_anon_bucket(), None)
-    return {"claimed": True, "settings": _deployment_meta(_mask_cfg(cfg, "user"))}
+    return {"claimed": True, "merged": True, "settings": _deployment_meta(_mask_cfg(merged, "user"))}
 
 
 def get_llm_runtime() -> dict:

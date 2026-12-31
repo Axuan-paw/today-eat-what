@@ -49,7 +49,7 @@ def _empty_menu_response() -> dict:
         "debug": {"score": None, "hits": []},
         "top": [],
         "explore": None,
-        "reply": "菜单里没有可推荐的菜，先添加几道菜吧。",
+        "reply": "菜单里还没有能推荐的菜，先去「管理」里添几道喜欢的吧，回来我再帮你挑。",
         "model": None,
     }
 
@@ -309,8 +309,8 @@ def _parse_llm_result(data: dict, cand_map: dict[int, dict], score_map: dict[int
     reply = data.get("reply")
     reply = reply.strip() if isinstance(reply, str) else ""
     if not reply:
-        reply = "已为你挑好，看看合不合口味。"
-    reply = reply[:160]
+        reply = "已经按你现在的口味和预算挑好了，先看看有没有想吃的；如果不太合胃口，换一批，我再帮你重新挑。"
+    reply = reply[:300]
 
     first = top_entries[0]
     debug = {"score": first["score"], "hits": first["hits"], "tier": first["tier"]}
@@ -374,7 +374,7 @@ def _resolve_intent(message: str, opts: dict, runtime: dict) -> tuple[dict, bool
 def _rule_explain(last: dict, dish_detail: dict | None) -> str:
     name = last.get("dish_name")
     if not name:
-        return "我还没有上一轮推荐可以解释。先告诉我口味、预算或想吃什么，我帮你挑一轮再解释。"
+        return "我还没有上一轮推荐可以解释。先告诉我口味、预算或想吃什么，我帮你挑一轮，再慢慢跟你说是为什么。"
     parts = [f"上一轮主推「{name}」"]
     if last.get("reason"):
         parts.append("推荐理由：" + str(last["reason"]))
@@ -420,7 +420,7 @@ def _explain_reply(profile: dict, message: str, opts: dict, dishes: list[dict], 
             )
             llm_reply = data.get("reply") if isinstance(data, dict) else None
             if isinstance(llm_reply, str) and llm_reply.strip():
-                reply = llm_reply.strip()[:240]
+                reply = llm_reply.strip()[:300]
                 source = "llm"
                 model = runtime.get("model") or None
         except Exception:

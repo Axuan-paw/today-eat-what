@@ -8,7 +8,7 @@
 2. 匿名临时 Key 实际用于模型请求（本地假 OpenAI-compatible HTTP 服务抓 Authorization 头）
 3. 匿名立即清理（DELETE /temp）、页面离开 beacon 清理（POST /temp/close）、延长（/temp/extend）、TTL 到期自动清理（测试设 3 秒）
 4. 登录用户 A/B：整套配置与 Key 写 user_private_settings（数据库私有表），A/B 隔离，各自请求用各自 Key；无配置用户不回落部署默认 Key
-5. 登录认领匿名临时配置：写入账号表、删除匿名桶；账号已有配置不覆盖；无临时配置返回 no_temp
+5. 登录认领匿名临时配置：写入账号表、删除匿名桶；账号已有 Key 不覆盖；账号已有配置行但缺 Key 时登录自动补全（不覆盖已有 Key）；无临时配置返回 no_temp
 6. Key 不回显 / 不写 llm_call_log；测试结束清理临时用户/日志并验证 .env 字节级不变
 退出码 0 = 全过，1 = 有失败。
 """
@@ -445,6 +445,46 @@ def main() -> int:
               and sw_a_row is not None and (sw_a_row.get("llm_api_key") or "") == "",
               f"anon={sw_anon.get('api_key_set')} back={sw_anon_back.get('api_key_set')} user={sw_a.get('api_key_set')}")
 
+        # 账号已有配置行但没有 Key（例如切到 ollama 后旧 Key 被清空）：匿名填了 Key 后登录，应自动补全而不是丢弃
+        anon_fix = "anon-v5-fix-" + run_id
+        temp_cleanup.append((anon_fix, "anon"))
+        key_fix = "sk-v5-fix-" + run_id
+        call("PUT", "/api/settings/llm",
+             {"provider": "custom", "base_url": fake_base, "model": "fake-fix", "api_key": key_fix},
+             anon=anon_fix)
+        st_login, login_fix = call(
+            "POST", "/api/auth/login",
+            {"username": name_a, "password": "pass123456"},
+            anon=anon_fix,
+        )
+        login_claim = (login_fix or {}).get("settings_claim") if isinstance(login_fix, dict) else None
+        tok_fix = (login_fix or {}).get("token") if st_login == 200 and isinstance(login_fix, dict) else None
+        if tok_fix:
+            st, gf_fix = call("GET", "/api/settings/llm", token=tok_fix)
+        else:
+            gf_fix = {}
+        st_anon, anon_fix_after = call("GET", "/api/settings/llm", anon=anon_fix)
+        with appdb.cursor() as cur:
+            cur.execute("SELECT llm_api_key, llm_model FROM user_private_settings WHERE user_id = %s", (uid_a,))
+            fix_row = cur.fetchone()
+        check("账号缺 Key 时登录自动认领补全：settings_claim.claimed=true/merged=true，账号表写入 Key、匿名桶清理、响应不含 Key",
+              st_login == 200 and isinstance(login_claim, dict) and login_claim.get("claimed") is True
+              and login_claim.get("merged") is True
+              and isinstance(login_claim.get("settings"), dict) and login_claim["settings"].get("api_key_set") is True
+              and gf_fix.get("scope") == "user" and gf_fix.get("api_key_set") is True and gf_fix.get("model") == "fake-fix"
+              and anon_fix_after.get("scope") == "default"
+              and fix_row is not None and fix_row["llm_api_key"] == key_fix and fix_row["llm_model"] == "fake-fix"
+              and key_fix not in json.dumps(login_fix, ensure_ascii=False),
+              f"status={st_login} claim={login_claim.get('reason') if isinstance(login_claim, dict) else login_claim} merged={login_claim.get('merged') if isinstance(login_claim, dict) else None}")
+        if tok_fix:
+            st, ftest = call("POST", "/api/settings/llm/test", {}, token=tok_fix)
+            lf_fix = last_fake()
+            check("补全后的账号请求使用补全的 Key（Bearer 补全 Key）",
+                  st == 200 and ftest.get("ok") is True
+                  and lf_fix.get("authorization") == "Bearer " + key_fix
+                  and lf_fix.get("model") == "fake-fix",
+                  f"model={lf_fix.get('model')}")
+
         # 匿名未登录调用 claim -> 401
         st, unauthorized = call("POST", "/api/settings/llm/claim", {}, anon="anon-v5-x-" + run_id)
         check("未登录调用 claim 返回 401", st == 401, f"status={st}")
@@ -464,7 +504,7 @@ def main() -> int:
         logs_text = json.dumps(logs, ensure_ascii=False, default=str)
         check("llm_call_log：测试调用有记录且不含任何 Key 字面量",
               len(logs) >= 4 and key_x not in logs_text and key_a not in logs_text
-              and key_b not in logs_text and key_claim not in logs_text,
+              and key_b not in logs_text and key_claim not in logs_text and key_fix not in logs_text,
               f"rows={len(logs)}")
         check("全流程 backend/.env 字节未变（匿名与登录配置均不写 .env）",
               (ENV_FILE.read_bytes() if ENV_FILE.exists() else b"") == env_bytes_before)

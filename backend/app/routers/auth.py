@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from pymysql.err import IntegrityError
 
-from .. import auth, db
+from .. import auth, db, settings as app_settings
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -69,6 +69,19 @@ def _user_public(row: dict) -> dict:
     }
 
 
+def _claim_anon_after_auth(user_id: int) -> dict | None:
+    """登录/注册响应内顺手认领匿名临时配置（只在客户端带 X-Anon-Id 时）。
+
+    失败不影响登录本身；返回 None 时前端可再调用 /api/settings/llm/claim 兜底。
+    """
+    if not auth.current_anon_id.get():
+        return None
+    try:
+        return app_settings.claim_anon_settings(user_id)
+    except Exception:
+        return None
+
+
 @router.post("/register", status_code=201, summary="注册（用户名唯一，密码 ≥6 位）")
 def register(body: RegisterIn):
     username = body.username.strip()
@@ -89,12 +102,13 @@ def register(body: RegisterIn):
             token = auth.create_session(cur, user_id)
             cur.execute(f"SELECT {USER_COLUMNS} FROM users WHERE id = %s", (user_id,))
             row = cur.fetchone()
-            return {"user": _user_public(row), "token": token}
     except HTTPException:
         raise
     except IntegrityError:
         # 并发注册同名用户：唯一索引兜底
         raise HTTPException(status_code=409, detail="用户名已被占用")
+    claim = _claim_anon_after_auth(int(user_id))
+    return {"user": _user_public(row), "token": token, "settings_claim": claim}
 
 
 @router.post("/login", summary="登录（失败统一 401；同一 IP+用户名 5 分钟内失败 ≥10 次 → 429）")
@@ -117,7 +131,9 @@ def login(body: LoginIn, request: Request):
         auth.clear_login_failures(limit_key)
         auth.cleanup_expired_sessions(cur)
         token = auth.create_session(cur, row["id"])
-        return {"user": _user_public(row), "token": token}
+        user_id = int(row["id"])
+    claim = _claim_anon_after_auth(user_id)
+    return {"user": _user_public(row), "token": token, "settings_claim": claim}
 
 
 @router.post("/logout", summary="退出登录（删除当前 token 对应会话）")
