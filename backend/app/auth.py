@@ -68,6 +68,20 @@ def verify_password(password: str, stored: str | None) -> bool:
         return False
 
 
+def normalize_answer(answer: str) -> str:
+    """密保答案归一化：去首尾空白 + 合并中间空白 + 忽略英文大小写。"""
+    return " ".join(str(answer or "").strip().split()).casefold()
+
+
+def hash_answer(answer: str) -> str:
+    """密保答案只存 PBKDF2 哈希（与密码同强度），不存明文。"""
+    return hash_password(normalize_answer(answer))
+
+
+def verify_answer(answer: str, stored: str | None) -> bool:
+    return verify_password(normalize_answer(answer), stored)
+
+
 def new_token() -> str:
     return secrets.token_urlsafe(32)
 

@@ -46,13 +46,14 @@
   .panel[open] > summary::before { transform: rotate(90deg); }
   .panel > summary + * { margin-top: 10px; }
 
+  [hidden] { display: none !important; }
   .form-grid { display: flex; flex-direction: column; gap: 10px; }
   .field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
   .field > span { font-weight: 600; color: #7a5c3a; letter-spacing: .5px; }
   .row2 { display: flex; gap: 8px; }
   .row2 > .field { flex: 1; min-width: 0; }
 
-  select, input[type="text"], input[type="number"] {
+  select, input[type="text"], input[type="number"], input[type="password"] {
     width: 100%; background: #fffdf8; border: 1px solid var(--line); border-radius: 10px;
     color: var(--text); padding: 9px 11px; font-size: 13px; outline: none;
     transition: border-color .15s, box-shadow .15s;
@@ -165,6 +166,8 @@
   .back-btn:hover { background: var(--card2); }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 16px; box-shadow: 0 4px 14px rgba(140, 85, 30, .06); margin-bottom: 12px; }
   .card-title { font-size: 14px; font-weight: 700; color: #6b4b2c; letter-spacing: .5px; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .account-sub { border-top: 1px dashed var(--line); margin-top: 12px; padding-top: 10px; }
+  .account-sub .card-title { margin-bottom: 8px; }
   .foot { text-align: center; color: var(--muted); font-size: 11px; margin-top: 6px; line-height: 1.5; }
   .mini-note { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
   .btn.small { padding: 5px 10px; font-size: 11px; border-radius: 8px; }
@@ -676,6 +679,63 @@
             <button class="btn ghost" id="authLogout" type="button">退出登录</button>
           </div>
           <div class="hint settings-msg" id="authMsg"></div>
+          <div class="account-sub" id="forgotBox">
+            <button class="btn ghost small" id="forgotToggle" type="button">忘记密码？用密保问题重置</button>
+            <div class="form-grid" id="forgotPanel" hidden>
+              <label class="field"><span>要重置的用户名</span>
+                <input type="text" id="forgotUsername" autocomplete="username" maxlength="30" placeholder="先输入用户名并查询密保问题" />
+              </label>
+              <div class="row-actions">
+                <button class="btn ghost small" id="forgotLookup" type="button">查询密保问题</button>
+              </div>
+              <div class="hint" id="forgotQuestion">先输入用户名并点击「查询密保问题」</div>
+              <div class="row2">
+                <label class="field"><span>密保答案</span>
+                  <input type="password" id="forgotAnswer" autocomplete="off" maxlength="80" placeholder="答案不区分大小写/首尾空格" />
+                </label>
+                <label class="field"><span>新密码（≥6 位）</span>
+                  <input type="password" id="forgotNewPassword" autocomplete="new-password" maxlength="128" placeholder="输入新密码" />
+                </label>
+              </div>
+              <div class="row-actions">
+                <button class="btn primary small" id="forgotReset" type="button">重置密码</button>
+              </div>
+              <div class="hint settings-msg" id="forgotMsg"></div>
+            </div>
+          </div>
+          <div class="account-sub" id="accountSecurity" hidden>
+            <div class="card-title">🔐 账户安全</div>
+            <div class="form-grid">
+              <div class="row2">
+                <label class="field"><span>当前密码</span>
+                  <input type="password" id="authOldPassword" autocomplete="current-password" maxlength="128" placeholder="修改密码前验证本人" />
+                </label>
+                <label class="field"><span>新密码（≥6 位）</span>
+                  <input type="password" id="authNewPassword" autocomplete="new-password" maxlength="128" placeholder="输入新密码" />
+                </label>
+              </div>
+              <div class="row-actions">
+                <button class="btn ghost small" id="authChangePassword" type="button">修改密码</button>
+              </div>
+              <div class="hint settings-msg" id="changePwMsg"></div>
+            </div>
+            <div class="account-sub">
+              <div class="card-title">密保问题（忘记密码时认证用）</div>
+              <div class="hint" id="securityStatus">未设置密保问题</div>
+              <div class="row2" style="margin-top:8px;">
+                <label class="field"><span>问题（自己设置）</span>
+                  <input type="text" id="securityQuestionInput" maxlength="80" placeholder="例如：我第一只宠物叫什么？" />
+                </label>
+                <label class="field"><span>答案（只存哈希、不回显）</span>
+                  <input type="password" id="securityAnswerInput" autocomplete="off" maxlength="80" placeholder="自己记住即可，不区分大小写/首尾空格" />
+                </label>
+              </div>
+              <div class="row-actions" style="margin-top:8px;">
+                <button class="btn ghost small" id="securitySave" type="button">保存密保问题</button>
+              </div>
+              <div class="hint settings-msg" id="securityMsg"></div>
+            </div>
+          </div>
         </div>
         <div class="hint">不登录 = 匿名（沿用默认用户，体验和旧版一致）；登录后只读写自己的画像、忌口、饭搭子和最近记录（token 存浏览器本地，7 天有效）。整套模型配置与 API Key 登录后保存在你的账号隐私信息中（一人一份、仅本人使用、不回显）；匿名时仅临时保存 30 分钟，不写 .env / 数据库。</div>
       </div>
@@ -3222,11 +3282,55 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
 }
 
 // ===== V3.0 M3-d：账户操作（登录 / 注册 / 退出；token 只放 localStorage，不外显） =====
-function setAuthMsg(text, kind) {
-  const el = document.getElementById("authMsg");
+// ===== V4.3：修改密码 / 密保问题 / 用密保问题重置密码（单任务认证，不做验证码） =====
+let forgotQuestionReady = false;
+
+function setAuthPanelMsg(id, text, kind) {
+  const el = document.getElementById(id);
   if (!el) return;
   el.textContent = text || "";
   el.className = "hint settings-msg" + (kind ? " " + kind : "");
+}
+
+function setAuthMsg(text, kind) {
+  setAuthPanelMsg("authMsg", text, kind);
+}
+
+function updateAccountSecurityUI() {
+  const box = document.getElementById("accountSecurity");
+  if (box) box.hidden = !currentUser;
+  const forgotBox = document.getElementById("forgotBox");
+  if (forgotBox) forgotBox.hidden = !!currentUser;
+  const status = document.getElementById("securityStatus");
+  if (status) {
+    if (currentUser && currentUser.has_security_question) {
+      status.textContent = "已设置密保问题：" + (currentUser.security_question || "") + "（可修改问题和答案后重新保存）";
+    } else if (currentUser) {
+      status.textContent = "未设置密保问题（设置后可在忘记密码时通过提问认证重置密码）";
+    } else {
+      status.textContent = "登录后可设置密保问题";
+    }
+  }
+  const qEl = document.getElementById("securityQuestionInput");
+  if (qEl) {
+    if (currentUser && currentUser.has_security_question && !qEl.value) {
+      qEl.value = currentUser.security_question || "";
+    }
+    if (!currentUser) qEl.value = "";
+  }
+  if (!currentUser) {
+    ["securityAnswerInput", "authOldPassword", "authNewPassword"].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    const panel = document.getElementById("forgotPanel");
+    if (panel) panel.hidden = true;
+    const toggle = document.getElementById("forgotToggle");
+    if (toggle) toggle.textContent = "忘记密码？用密保问题重置";
+    const fq = document.getElementById("forgotQuestion");
+    if (fq) fq.textContent = "先输入用户名并点击「查询密保问题」";
+    forgotQuestionReady = false;
+  }
 }
 
 function updateAuthUI() {
@@ -3237,6 +3341,7 @@ function updateAuthUI() {
   if (authWho) authWho.textContent = currentUser ? ("已登录 · " + currentUser.username) : "匿名";
   const logoutBtn = document.getElementById("authLogout");
   if (logoutBtn) logoutBtn.disabled = !currentUser;
+  updateAccountSecurityUI();
 }
 
 function clearChatForIdentitySwitch() {
@@ -3275,7 +3380,12 @@ async function doAuthAction(path) {
     const res = await ApiStore._request(path, { method: "POST", body: JSON.stringify({ username, password }) }, 12000);
     if (!res || !res.token || !res.user || !res.user.username) throw new Error("认证接口返回结构不正确");
     setAuthToken(res.token);
-    currentUser = { id: res.user.id, username: res.user.username };
+    currentUser = {
+      id: res.user.id,
+      username: res.user.username,
+      has_security_question: !!res.user.has_security_question,
+      security_question: res.user.security_question || "",
+    };
     if (passwordEl) passwordEl.value = "";
     let claimNote = "";
     try {
@@ -3283,6 +3393,9 @@ async function doAuthAction(path) {
       if (claim && claim.claimed) claimNote = "；刚才的匿名临时模型配置已保存到你的账号隐私信息";
     } catch (e) {}
     clearAnonKeep();
+    setAuthPanelMsg("changePwMsg", "");
+    setAuthPanelMsg("securityMsg", "");
+    setAuthPanelMsg("forgotMsg", "");
     setAuthMsg((path.endsWith("/register") ? "注册成功，已登录 ✓" : "登录成功 ✓") + claimNote, "ok");
     await reloadStateForIdentity();
     await loadSettings();
@@ -3298,6 +3411,13 @@ async function logoutAuth() {
   setAuthToken("");
   currentUser = null;
   clearAnonId();
+  setAuthPanelMsg("changePwMsg", "");
+  setAuthPanelMsg("securityMsg", "");
+  setAuthPanelMsg("forgotMsg", "");
+  const fAns = document.getElementById("forgotAnswer");
+  if (fAns) fAns.value = "";
+  const fPw = document.getElementById("forgotNewPassword");
+  if (fPw) fPw.value = "";
   setAuthMsg("已退出，回到匿名模式（默认用户）", "ok");
   await reloadStateForIdentity();
   await loadSettings();
@@ -3310,7 +3430,12 @@ async function restoreAuth() {
   try {
     const me = await ApiStore._request("/api/auth/me", {}, 6000);
     if (me && me.id && me.username) {
-      currentUser = { id: me.id, username: me.username };
+      currentUser = {
+        id: me.id,
+        username: me.username,
+        has_security_question: !!me.has_security_question,
+        security_question: me.security_question || "",
+      };
       updateAuthUI();
       return;
     }
@@ -3322,9 +3447,144 @@ async function restoreAuth() {
   updateAuthUI();
 }
 
+async function changePasswordAction() {
+  const oldEl = document.getElementById("authOldPassword");
+  const newEl = document.getElementById("authNewPassword");
+  const oldPw = (oldEl && oldEl.value) || "";
+  const newPw = (newEl && newEl.value) || "";
+  if (!currentUser) { setAuthPanelMsg("changePwMsg", "请先登录", "err"); return; }
+  if (!oldPw) { setAuthPanelMsg("changePwMsg", "请填写当前密码", "err"); return; }
+  if (!newPw || newPw.length < 6) { setAuthPanelMsg("changePwMsg", "新密码至少 6 位", "err"); return; }
+  if (oldPw === newPw) { setAuthPanelMsg("changePwMsg", "新密码不能与当前密码相同", "err"); return; }
+  setAuthPanelMsg("changePwMsg", "正在修改密码…");
+  try {
+    const res = await ApiStore._request("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ old_password: oldPw, new_password: newPw }),
+    }, 12000);
+    if (!res || !res.ok) throw new Error("修改密码接口返回异常");
+    if (oldEl) oldEl.value = "";
+    if (newEl) newEl.value = "";
+    setAuthPanelMsg("changePwMsg", (res.message || "密码已修改") + " ✓", "ok");
+  } catch (e) {
+    setAuthPanelMsg("changePwMsg", "修改失败：" + (e && e.message ? e.message : e), "err");
+  }
+}
+
+async function saveSecurityQuestionAction() {
+  const qEl = document.getElementById("securityQuestionInput");
+  const aEl = document.getElementById("securityAnswerInput");
+  const question = ((qEl && qEl.value) || "").trim();
+  const answer = ((aEl && aEl.value) || "").trim();
+  if (!currentUser) { setAuthPanelMsg("securityMsg", "请先登录", "err"); return; }
+  if (!question) { setAuthPanelMsg("securityMsg", "请填写密保问题", "err"); return; }
+  if (!answer) { setAuthPanelMsg("securityMsg", "请填写密保答案", "err"); return; }
+  setAuthPanelMsg("securityMsg", "正在保存密保问题…");
+  try {
+    const res = await ApiStore._request("/api/auth/security-question", {
+      method: "PUT",
+      body: JSON.stringify({ question: question, answer: answer }),
+    }, 12000);
+    if (!res || !res.ok) throw new Error("密保问题接口返回异常");
+    currentUser.has_security_question = true;
+    currentUser.security_question = res.question || question;
+    if (aEl) aEl.value = "";
+    updateAccountSecurityUI();
+    setAuthPanelMsg("securityMsg", "密保问题已保存 ✓（答案只存哈希、不回显）", "ok");
+  } catch (e) {
+    setAuthPanelMsg("securityMsg", "保存失败：" + (e && e.message ? e.message : e), "err");
+  }
+}
+
+function toggleForgotPanel() {
+  const panel = document.getElementById("forgotPanel");
+  const toggle = document.getElementById("forgotToggle");
+  if (!panel) return;
+  panel.hidden = !panel.hidden;
+  if (toggle) toggle.textContent = panel.hidden ? "忘记密码？用密保问题重置" : "收起密保重置";
+  if (!panel.hidden) {
+    const u = document.getElementById("forgotUsername");
+    if (u) { try { u.focus(); } catch (e) {} }
+  }
+}
+
+async function lookupSecurityQuestionAction() {
+  const uEl = document.getElementById("forgotUsername");
+  const qBox = document.getElementById("forgotQuestion");
+  const username = ((uEl && uEl.value) || "").trim();
+  forgotQuestionReady = false;
+  if (!username) {
+    setAuthPanelMsg("forgotMsg", "请先填写用户名", "err");
+    return;
+  }
+  setAuthPanelMsg("forgotMsg", "正在查询密保问题…");
+  try {
+    const res = await ApiStore._request(
+      "/api/auth/security-question?username=" + encodeURIComponent(username),
+      {},
+      8000
+    );
+    if (res && res.has_security_question) {
+      forgotQuestionReady = true;
+      if (qBox) qBox.textContent = "密保问题：" + (res.question || "");
+      setAuthPanelMsg("forgotMsg", "请填写密保答案和新密码，然后点击「重置密码」", "ok");
+    } else {
+      if (qBox) qBox.textContent = "该账号尚未设置密保问题，无法通过密保重置密码";
+      setAuthPanelMsg("forgotMsg", "请登录后在「账户安全」里设置密保问题", "err");
+    }
+  } catch (e) {
+    if (qBox) qBox.textContent = "查询密保问题失败";
+    setAuthPanelMsg("forgotMsg", "查询失败：" + (e && e.message ? e.message : e), "err");
+  }
+}
+
+async function resetPasswordBySecurityAction() {
+  const uEl = document.getElementById("forgotUsername");
+  const aEl = document.getElementById("forgotAnswer");
+  const nEl = document.getElementById("forgotNewPassword");
+  const username = ((uEl && uEl.value) || "").trim();
+  const answer = ((aEl && aEl.value) || "").trim();
+  const newPw = (nEl && nEl.value) || "";
+  if (!username) { setAuthPanelMsg("forgotMsg", "请先填写用户名", "err"); return; }
+  if (!forgotQuestionReady) { setAuthPanelMsg("forgotMsg", "请先点击「查询密保问题」", "err"); return; }
+  if (!answer) { setAuthPanelMsg("forgotMsg", "请填写密保答案", "err"); return; }
+  if (!newPw || newPw.length < 6) { setAuthPanelMsg("forgotMsg", "新密码至少 6 位", "err"); return; }
+  setAuthPanelMsg("forgotMsg", "正在验证密保答案并重置密码…");
+  try {
+    const res = await ApiStore._request("/api/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ username: username, answer: answer, new_password: newPw }),
+    }, 12000);
+    if (!res || !res.ok) throw new Error("重置密码接口返回异常");
+    if (aEl) aEl.value = "";
+    if (nEl) nEl.value = "";
+    forgotQuestionReady = false;
+    const qBox = document.getElementById("forgotQuestion");
+    if (qBox) qBox.textContent = "密码已重置，请用新密码登录";
+    const authUser = document.getElementById("authUsername");
+    if (authUser) authUser.value = username;
+    const authPw = document.getElementById("authPassword");
+    if (authPw) { try { authPw.focus(); } catch (e) {} }
+    setAuthPanelMsg("forgotMsg", (res.message || "密码已重置，请使用新密码登录") + " ✓", "ok");
+  } catch (e) {
+    setAuthPanelMsg("forgotMsg", "重置失败：" + (e && e.message ? e.message : e), "err");
+  }
+}
+
 document.getElementById("authLogin").addEventListener("click", function () { doAuthAction("/api/auth/login"); });
 document.getElementById("authRegister").addEventListener("click", function () { doAuthAction("/api/auth/register"); });
 document.getElementById("authLogout").addEventListener("click", logoutAuth);
+(function bindAccountSecurityEvents() {
+  const bind = function (id, fn) {
+    const el = document.getElementById(id);
+    if (el && typeof el.addEventListener === "function") el.addEventListener("click", fn);
+  };
+  bind("authChangePassword", changePasswordAction);
+  bind("securitySave", saveSecurityQuestionAction);
+  bind("forgotToggle", toggleForgotPanel);
+  bind("forgotLookup", lookupSecurityQuestionAction);
+  bind("forgotReset", resetPasswordBySecurityAction);
+})();
 
 // 初始化：初始 state 已同步从本地 load()（与 V1 一致）；
 // 后端加载成功才用后端数据替换，失败则继续用本地数据（不白屏）
